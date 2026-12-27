@@ -2,7 +2,7 @@
 
 Instructions for coding agents working on Drifti.
 
-The operating workflow is the [Development Playbook](docs/development-playbook.md). Read it before SPEC-driven work. Project skills live in [`.agents/skills/`](.agents/skills/). Normal implementation work starts from a Jira task labeled `ready` in project `KAN`.
+The operating workflow is the [Development Playbook](docs/development-playbook.md). Read it before SPEC-driven work. Project skills live in [`.agents/skills/`](.agents/skills/). Start from a scoped change request or an authorized specification.
 
 ## Project
 
@@ -14,74 +14,7 @@ Drifti is a Rust developer-security tool for capability contracts and capability
 
 ## Source of truth
 
-Product behavior is defined in this order:
-
-1. Accepted RFCs
-2. Implementation SPECs
-3. Drifti Design System
-4. PRD
-
-A SPEC may refine implementation details but must not silently change an RFC decision. If implementation requires changing an architectural decision, surface the conflict instead of hiding the change in code.
-
-PRD, RFC, Design System, and SPEC text currently live in Confluence. Agents implement a SPEC; they do not invent product behavior.
-
-## Mandatory Jira task lifecycle
-
-Jira project `KAN` is the execution source of truth for Drifti development. Confluence remains the source of truth for product, architecture, and SPEC behavior. The full lifecycle is in the [Development Playbook](docs/development-playbook.md).
-
-For normal implementation work, always use Atlassian MCP.
-
-Before editing code:
-
-1. Take only a Jira task labeled `ready`.
-2. Confirm all blocking Jira dependencies are complete.
-3. Read the linked Confluence SPEC.
-4. Move the issue to **En progreso**.
-5. Create the task branch, then comment the branch name and worktree path. See [Mandatory branch and worktree lifecycle](#mandatory-branch-and-worktree-lifecycle).
-
-During and after implementation:
-
-- Keep Jira status aligned with actual work.
-- Comment implementation summary, tests, and acceptance criteria.
-- Move to **En revisión** + `phase-validation`.
-- Run `validate-spec`.
-- Then `phase-security-review`.
-- Then `phase-ready-to-merge`.
-- Move to **Completado** only after merge or accepted completion.
-
-When completing a task, inspect its blocked successors and promote newly unblocked work from `blocked` to `ready`.
-
-Do not report implementation work as complete until Jira has been updated.
-
-Exceptions require an explicit user instruction or a read-only investigation task. The lifecycle may also be skipped when the user explicitly says not to create or use Jira work, or when the work itself repairs the Jira or Atlassian integration.
-
-## Mandatory branch and worktree lifecycle
-
-Every Jira implementation task must use its own branch. The full convention is in the [Development Playbook](docs/development-playbook.md).
-
-Before changing code:
-
-1. Claim a `ready` task from Jira project `KAN`.
-2. Move it to **En progreso**.
-3. Create a branch using `<type>/<JIRA-KEY>-<short-title-kebab-case>`.
-4. Comment the branch name in Jira.
-5. If parallel work is used, create a dedicated worktree and comment its path.
-
-Allowed branch types: `feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `perf`, `ci`.
-
-Examples:
-
-- `chore/KAN-11-bootstrap-drifti-core`
-- `feat/KAN-12-capability-resource-model`
-- `fix/KAN-42-path-normalization-symlink`
-
-The Jira key is uppercase. The short title is kebab-case. Do not use spaces, underscores, or a personal prefix.
-
-Never do normal implementation work directly on `main`. Never reuse a task branch for another Jira task. One Jira task maps to one branch and one focused pull request whenever practical. Every pull request must reference the Jira key and must not include unrelated future tasks.
-
-For parallel work, use one dedicated worktree per task and branch. Name it `../drifti-kan-<number>`. Do not run multiple implementation agents against the same working tree or branch.
-
-After merge or accepted completion, update Jira, move the issue to **Completado**, promote newly unblocked successors from `blocked` to `ready`, and leave the merged branch unused. Do not report implementation complete until Jira reflects the final phase and result.
+Use the selected specification for implementation and the playbook for branch, review and delivery rules. Existing RFCs and security invariants remain binding. Confluence provides product context. No ticket is required.
 
 ## Architecture
 
@@ -95,7 +28,7 @@ The MVP workspace is divided into:
 
 `drifti-core` must not depend on Linux APIs, ptrace, SQLite, or CLI rendering.
 
-These crates are the target layout. `drifti-core` exists. The other crates are not created until a task explicitly initializes them.
+Add new crates only when the selected specification defines them.
 
 ## Product constraints
 
@@ -136,9 +69,9 @@ Use the [`rust-systems`](.agents/skills/rust-systems/SKILL.md) skill when writin
 
 ## SPEC-driven changes
 
-Use [`implement-spec`](.agents/skills/implement-spec/SKILL.md) for the SPEC linked from the claimed Jira task. Do not choose an arbitrary SPEC as the entrypoint.
+Use [`implement-spec`](.agents/skills/implement-spec/SKILL.md) for the selected specification.
 
-1. Read the SPEC linked from the claimed task.
+1. Read the selected specification.
 2. Read only additional RFC or design context required by that SPEC.
 3. Implement the smallest coherent change satisfying it.
 4. Add automated tests for applicable acceptance criteria.
@@ -151,7 +84,7 @@ Do not implement future SPECs opportunistically unless required for the current 
 
 Before a SPEC is called done, an independent pass uses [`validate-spec`](.agents/skills/validate-spec/SKILL.md) and [`security-review`](.agents/skills/security-review/SKILL.md). The same session that implemented the change does not declare it complete.
 
-SPEC-001, SPEC-002, and SPEC-003 land sequentially. Do not parallelize work that depends on unresolved shared domain types.
+Check dependencies in the selected specification. Do not parallelize work that depends on unresolved shared domain types.
 
 ## Testing
 
