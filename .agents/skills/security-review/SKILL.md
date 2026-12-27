@@ -1,6 +1,6 @@
 ---
 name: security-review
-description: Use security-review for the selected repository SDD and its acceptance criteria.
+description: Reviews Drifti changes for false coverage, silent event loss, capability over-generalization, secret persistence, and other observation-security failures. Use when a Jira task is in En revisión with phase-security-review, when reviewing Drifti security assumptions, observation coverage, or policy decisions, or when the user asks for a Drifti security review.
 ---
 
 # Drifti security review
@@ -47,4 +47,8 @@ Prefer the narrowest honest capability. A generated contract is a proposal until
 
 For each finding, name the assumption it breaks, the evidence in the change, and whether it is resolved or must be explicitly accepted.
 
-Record outcomes and unresolved risks in the PR. Resolve blocking findings before merge.
+Add that result as a Jira comment while the issue is **En revisión** with label `phase-security-review`.
+
+- On failure, move the issue back to **En progreso**.
+- On pass, replace `phase-security-review` with `phase-ready-to-merge`.
+- Leave **Completado** until merge or explicit accepted completion.
