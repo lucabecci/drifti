@@ -75,6 +75,10 @@ at your option.
 
 `SPDX-License-Identifier: MIT OR Apache-2.0`
 
+## Roadmap
+
+[Cross-platform v0.2 plan and SDD contracts](sdd/README.md) (planned work).
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
