@@ -10,26 +10,55 @@ Authored and maintained by Luca Becci.
 
 ## Status
 
-**v0.1 MVP — Linux early adopters.** The workspace ships `drifti-core`, `drifti-observer`, `drifti-observer-linux`, `drifti-store`, and the **`drifti` CLI**. Observation and verification run on **Linux** (ptrace). macOS builds the CLI but native observation is not available yet.
+The workspace ships `drifti-core`, `drifti-observer`, `drifti-observer-linux`, `drifti-store`, and the **`drifti` CLI**.
 
-There is no published binary release on GitHub yet; build from source (see below).
+| Platform | CLI install (`cargo install`) | Native process observation (`observe`, `verify`) |
+|----------|-------------------------------|--------------------------------------------------|
+| **Linux x86_64** | Supported | Supported (`ptrace` + `/proc`) |
+| **macOS arm64** | Supported | Unsupported (`drifti doctor` reports unsupported) |
+| **Windows x86_64** | Supported | Unsupported (`drifti doctor` reports unsupported) |
 
-## Build
+## Install from source
 
-Requires Rust **1.84** or newer.
-
-```sh
-cargo build -p drifti-cli --release
-./target/release/drifti --help
-```
-
-Full workspace checks:
+Cargo installation from source is the primary developer installation path:
 
 ```sh
-cargo test --workspace --all-targets
+git clone https://github.com/lucabecci/drifti.git
+cd drifti
+cargo install --path crates/drifti-cli --locked
 ```
 
-Linux install and workflow detail: [docs/linux/README.md](docs/linux/README.md).
+Verify the installed binary from any directory outside the checkout:
+
+```sh
+drifti --help
+drifti init
+drifti doctor
+```
+
+Repeated `drifti init` calls initialize `.drifti/` without overwriting an existing `drifti.yaml`. On macOS and Windows, `drifti doctor` explicitly reports that native process observation is unsupported.
+
+### Prerequisites by platform
+
+- **All platforms**:
+  - **Rust 1.84+** (`rustup` / `cargo`) and `git`.
+  - **SQLite**: bundled via `rusqlite` and compiled from source during `cargo install`; no separate system `libsqlite3` package is required, but a host C compiler and linker are needed.
+  - **PATH**: ensure Cargo's binary directory is on `PATH` (`$HOME/.cargo/bin` on Linux and macOS, `%USERPROFILE%\.cargo\bin` on Windows).
+- **Linux x86_64**:
+  - C compiler and linker (for example `build-essential` on Debian/Ubuntu or equivalent `gcc`/`cc` toolchain).
+  - Linux kernel with `ptrace` and `/proc` access for `observe` and `verify`. See [docs/linux/README.md](docs/linux/README.md).
+- **macOS arm64**:
+  - Xcode Command Line Tools (`xcode-select --install`) for `cc` and the Apple linker.
+  - Native observation is not supported yet; `drifti doctor` reports `Unsupported`.
+- **Windows x86_64**:
+  - Visual Studio Build Tools with the **Desktop development with C++** workload (MSVC C compiler and linker).
+  - Native observation is not supported yet; `drifti doctor` reports `Unsupported`.
+
+### Workspace checks
+
+```sh
+cargo test --workspace --all-targets --locked
+```
 
 ## Quick start (Linux)
 
