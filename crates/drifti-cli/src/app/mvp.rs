@@ -13,10 +13,11 @@ use drifti_core::diff::diff;
 use drifti_core::policy::{Coverage, RuleEffect};
 use drifti_core::presentation::{classify_presentation, PresentationThresholds};
 use drifti_core::resource::FilesystemRoots;
+use drifti_observer::{BackendProbe, BackendSelection};
 use drifti_store::{CoverageStatus, Store, STATE_DIR};
 
 use super::generate::proposal_document;
-use super::preflight::collect_doctor_diagnostics;
+use super::preflight::{collect_doctor_diagnostics, evaluate_doctor_selection, DoctorDiagnostics};
 #[cfg(target_os = "linux")]
 use super::preflight::{ensure_observer_preflight, ObservationRunOptions};
 use super::store_learning::learning_input_from_store;
@@ -30,6 +31,19 @@ const CONTRACT_FILE: &str = "drifti.yaml";
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct MvpApplicationServices;
+
+impl MvpApplicationServices {
+    /// Runs `doctor` using an injected [`BackendProbe`] for deterministic tests.
+    pub fn doctor_with_probe(
+        &self,
+        ctx: &CommandContext,
+        backend: BackendSelection,
+        probe: &dyn BackendProbe,
+    ) -> Result<CommandResult, AppError> {
+        let diagnostics = evaluate_doctor_selection(backend, probe, Vec::new());
+        build_doctor_result(ctx, diagnostics)
+    }
+}
 
 impl ApplicationServices for MvpApplicationServices {
     fn init(&self, ctx: &CommandContext) -> Result<CommandResult, AppError> {
@@ -190,34 +204,47 @@ impl ApplicationServices for MvpApplicationServices {
         }))
     }
 
-    fn doctor(&self, ctx: &CommandContext) -> Result<CommandResult, AppError> {
-        let (observer_ready, findings) = collect_doctor_diagnostics();
-        let store_open = Store::open(&ctx.cwd).is_ok();
-        let contract_present = contract_path(&ctx.cwd).is_file();
-        let contract_valid = if contract_present {
-            let yaml = fs::read_to_string(contract_path(&ctx.cwd)).map_err(|error| {
-                AppError::Internal {
-                    message: format!("read drifti.yaml: {error}"),
-                }
-            })?;
-            Some(parse_contract(&yaml).is_ok())
-        } else {
-            None
-        };
-        let ready = observer_ready && store_open && contract_valid.unwrap_or(true);
-        Ok(CommandResult::Doctor(DoctorResult {
-            status: if ready {
-                ResultStatus::Ok
-            } else {
-                ResultStatus::NotReady
-            },
-            ready,
-            store_open,
-            contract_present,
-            contract_valid,
-            findings,
-        }))
+    fn doctor(
+        &self,
+        ctx: &CommandContext,
+        backend: BackendSelection,
+    ) -> Result<CommandResult, AppError> {
+        let diagnostics = collect_doctor_diagnostics(backend);
+        build_doctor_result(ctx, diagnostics)
     }
+}
+
+fn build_doctor_result(
+    ctx: &CommandContext,
+    diagnostics: DoctorDiagnostics,
+) -> Result<CommandResult, AppError> {
+    let store_open = Store::open(&ctx.cwd).is_ok();
+    let contract_present = contract_path(&ctx.cwd).is_file();
+    let contract_valid = if contract_present {
+        let yaml =
+            fs::read_to_string(contract_path(&ctx.cwd)).map_err(|error| AppError::Internal {
+                message: format!("read drifti.yaml: {error}"),
+            })?;
+        Some(parse_contract(&yaml).is_ok())
+    } else {
+        None
+    };
+    let ready = diagnostics.observer_ready && store_open && contract_valid.unwrap_or(true);
+    Ok(CommandResult::Doctor(DoctorResult {
+        status: if ready {
+            ResultStatus::Ok
+        } else {
+            ResultStatus::NotReady
+        },
+        ready,
+        store_open,
+        contract_present,
+        contract_valid,
+        requested_backend: diagnostics.requested_backend,
+        selected_backend: diagnostics.selected_backend,
+        fallback_reason: diagnostics.fallback_reason,
+        findings: diagnostics.findings,
+    }))
 }
 
 #[cfg(target_os = "linux")]

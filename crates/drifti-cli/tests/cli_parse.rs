@@ -35,7 +35,39 @@ fn parse_init() {
 fn parse_learn_diff_doctor() {
     DriftiCli::try_parse_from(["drifti", "learn"]).expect("parse learn");
     DriftiCli::try_parse_from(["drifti", "diff"]).expect("parse diff");
-    DriftiCli::try_parse_from(["drifti", "doctor"]).expect("parse doctor");
+    let default_doctor =
+        DriftiCli::try_parse_from(["drifti", "doctor"]).expect("parse doctor default");
+    assert!(matches!(
+        default_doctor.command,
+        Commands::Doctor {
+            backend: drifti_cli::cli::BackendArg::Auto
+        }
+    ));
+    let portable_doctor = DriftiCli::try_parse_from(["drifti", "doctor", "--backend", "portable"])
+        .expect("parse doctor portable");
+    assert!(matches!(
+        portable_doctor.command,
+        Commands::Doctor {
+            backend: drifti_cli::cli::BackendArg::Portable
+        }
+    ));
+    let linux_doctor = DriftiCli::try_parse_from(["drifti", "doctor", "--backend", "linux"])
+        .expect("parse doctor linux");
+    assert!(matches!(
+        linux_doctor.command,
+        Commands::Doctor {
+            backend: drifti_cli::cli::BackendArg::Linux
+        }
+    ));
+}
+
+#[test]
+fn reserved_native_backends_are_rejected_by_cli() {
+    for reserved in ["macos", "windows"] {
+        let error = DriftiCli::try_parse_from(["drifti", "doctor", "--backend", reserved])
+            .expect_err("reserved backend should be rejected");
+        assert_eq!(error.kind(), clap::error::ErrorKind::InvalidValue);
+    }
 }
 
 #[test]

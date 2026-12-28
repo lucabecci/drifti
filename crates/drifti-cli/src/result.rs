@@ -131,6 +131,11 @@ pub struct DoctorResult {
     pub contract_present: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub contract_valid: Option<bool>,
+    pub requested_backend: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub selected_backend: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fallback_reason: Option<String>,
     pub findings: Vec<DoctorFindingView>,
 }
 
