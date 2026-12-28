@@ -4,11 +4,29 @@ Drifti v0.1 targets **Linux x86_64** (and other Linux targets the workspace buil
 
 ## Requirements
 
-- Rust **1.84+** (see root `Cargo.toml` / CI)
+- Rust **1.84+** (see root `Cargo.toml` / CI) and `git`
+- Host C compiler and linker (for example `build-essential` / `gcc` / `cc`) to compile bundled SQLite (`rusqlite`)
+- `$HOME/.cargo/bin` on `PATH` when installing with `cargo install`
 - Kernel with ptrace and `/proc` as used by `drifti-observer-linux`
 - Permission to trace child processes (check Yama `ptrace_scope` via `drifti doctor`)
 
 Drifti is **not** a sandbox. It records semantic capability evidence and compares runs to a human-reviewed contract.
+
+## Install from source (primary)
+
+```sh
+git clone https://github.com/lucabecci/drifti.git
+cd drifti
+cargo install --path crates/drifti-cli --locked
+```
+
+Verify outside the checkout:
+
+```sh
+drifti --help
+drifti init
+drifti doctor
+```
 
 ## Prebuilt binary (GitHub Releases)
 
@@ -19,18 +37,6 @@ tar -xzf drifti-0.1.0-x86_64-unknown-linux-gnu.tar.gz
 cd drifti-0.1.0-x86_64-unknown-linux-gnu
 ./drifti doctor
 ```
-
-## Build from source
-
-```sh
-git clone https://github.com/lucabecci/drifti.git
-cd drifti
-cargo build -p drifti-cli --release
-```
-
-Binary: `target/release/drifti`
-
-Optional: add that directory to `PATH`, or `cargo install --path crates/drifti-cli --locked` (local install from checkout).
 
 ## Quick start
 

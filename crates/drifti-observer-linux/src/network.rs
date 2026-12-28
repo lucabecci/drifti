@@ -8,6 +8,8 @@
 //! stay inside [`MAX_REMOTE_READ`](crate::MAX_REMOTE_READ) and events do not
 //! keep socket payloads.
 
+#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
+
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use drifti_observer::Outcome;

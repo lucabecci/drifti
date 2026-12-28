@@ -3,6 +3,8 @@
 
 //! Known syscall paths whose effects this observer cannot fully decode.
 
+#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
+
 use drifti_observer::CapabilityDomain;
 
 #[cfg(target_os = "linux")]

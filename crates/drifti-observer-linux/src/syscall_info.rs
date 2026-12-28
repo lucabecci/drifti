@@ -16,6 +16,8 @@
 //! shorter write does not: 32 ends at the byte before `is_error`, and reading
 //! the flag there would observe the zeroed buffer instead of the kernel.
 
+#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
+
 /// `wrote` covers `need` bytes. A non-positive count does not.
 #[must_use]
 pub(crate) const fn syscall_info_covers(wrote: i64, need: usize) -> bool {

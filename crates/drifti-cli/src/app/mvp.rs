@@ -13,16 +13,17 @@ use drifti_core::diff::diff;
 use drifti_core::policy::{Coverage, RuleEffect};
 use drifti_core::presentation::{classify_presentation, PresentationThresholds};
 use drifti_core::resource::FilesystemRoots;
-use drifti_observer_linux::DoctorReport;
 use drifti_store::{CoverageStatus, Store, STATE_DIR};
 
 use super::generate::proposal_document;
-use super::preflight::{ensure_observer_preflight, observer_launch_ready, ObservationRunOptions};
+use super::preflight::collect_doctor_diagnostics;
+#[cfg(target_os = "linux")]
+use super::preflight::{ensure_observer_preflight, ObservationRunOptions};
 use super::store_learning::learning_input_from_store;
 use super::{AppError, ApplicationServices, CommandContext, ProcessOutcome};
 use crate::result::{
-    CommandResult, DiffResult, DoctorFindingView, DoctorResult, DriftFindingView, GenerateResult,
-    InitResult, LearnResult, ProfileCapabilityView, ResultStatus,
+    CommandResult, DiffResult, DoctorResult, DriftFindingView, GenerateResult, InitResult,
+    LearnResult, ProfileCapabilityView, ResultStatus,
 };
 
 const CONTRACT_FILE: &str = "drifti.yaml";
@@ -50,9 +51,9 @@ impl ApplicationServices for MvpApplicationServices {
         #[cfg(not(target_os = "linux"))]
         {
             let _ = (ctx, command);
-            return Err(AppError::User {
+            Err(AppError::User {
                 message: "observation requires Linux".to_owned(),
-            });
+            })
         }
         #[cfg(target_os = "linux")]
         {
@@ -136,9 +137,9 @@ impl ApplicationServices for MvpApplicationServices {
         #[cfg(not(target_os = "linux"))]
         {
             let _ = (command, policy, contract_version);
-            return Err(AppError::User {
+            Err(AppError::User {
                 message: "observation requires Linux".to_owned(),
-            });
+            })
         }
 
         #[cfg(target_os = "linux")]
@@ -190,17 +191,7 @@ impl ApplicationServices for MvpApplicationServices {
     }
 
     fn doctor(&self, ctx: &CommandContext) -> Result<CommandResult, AppError> {
-        let report = DoctorReport::run();
-        let findings: Vec<DoctorFindingView> = report
-            .findings()
-            .iter()
-            .map(|finding| DoctorFindingView {
-                check: format!("{:?}", finding.check),
-                status: format!("{:?}", finding.status),
-                explanation: finding.explanation.clone(),
-            })
-            .collect();
-        let observer_ready = observer_launch_ready(&report);
+        let (observer_ready, findings) = collect_doctor_diagnostics();
         let store_open = Store::open(&ctx.cwd).is_ok();
         let contract_present = contract_path(&ctx.cwd).is_file();
         let contract_valid = if contract_present {
@@ -482,13 +473,56 @@ fn contract_path(cwd: &Path) -> PathBuf {
 }
 
 fn workspace_roots(cwd: &Path) -> Result<FilesystemRoots, AppError> {
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_owned());
-    let temp = std::env::var("TMPDIR").unwrap_or_else(|_| "/tmp".to_owned());
-    FilesystemRoots::new(cwd.display().to_string(), home, temp).map_err(|error| {
-        AppError::Internal {
-            message: format!("workspace roots: {error}"),
-        }
+    let temp =
+        non_empty_env("TMPDIR").unwrap_or_else(|| std::env::temp_dir().display().to_string());
+    let home = non_empty_env("HOME")
+        .or_else(|| non_empty_env("USERPROFILE"))
+        .unwrap_or_else(|| temp.clone());
+    FilesystemRoots::new(
+        lexical_root_path(&cwd.display().to_string()),
+        lexical_root_path(&home),
+        lexical_root_path(&temp),
+    )
+    .map_err(|error| AppError::Internal {
+        message: format!("workspace roots: {error}"),
     })
+}
+
+fn non_empty_env(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|value| !value.is_empty())
+}
+
+fn lexical_root_path(raw: &str) -> String {
+    if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        if let Some(unc) = rest
+            .strip_prefix(r"UNC\")
+            .or_else(|| rest.strip_prefix(r"unc\"))
+        {
+            if !unc.is_empty() {
+                return format!("//{}", unc.replace('\\', "/"));
+            }
+            return String::new();
+        }
+        if is_windows_drive_absolute(rest) {
+            return format!("/{}", rest.replace('\\', "/"));
+        }
+        return String::new();
+    }
+    if is_windows_drive_absolute(raw) {
+        return format!("/{}", raw.replace('\\', "/"));
+    }
+    if raw.starts_with(r"\\") {
+        return raw.replace('\\', "/");
+    }
+    raw.to_owned()
+}
+
+fn is_windows_drive_absolute(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/')
 }
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -503,5 +537,61 @@ fn map_policy_coverage(coverage: Option<CoverageStatus>) -> Coverage {
 fn store_error(error: drifti_store::StoreError) -> AppError {
     AppError::Internal {
         message: format!("store error: {error}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use drifti_core::resource::{FilesystemRoots, ResourceError};
+
+    use super::lexical_root_path;
+
+    #[test]
+    fn lexical_root_path_normalizes_unix_and_windows_roots() {
+        assert_eq!(lexical_root_path("/work/repo"), "/work/repo");
+        assert_eq!(
+            lexical_root_path(r"C:\Users\dev\repo"),
+            "/C:/Users/dev/repo"
+        );
+        assert_eq!(
+            lexical_root_path(r"\\?\C:\Users\dev\repo"),
+            "/C:/Users/dev/repo"
+        );
+        assert_eq!(
+            lexical_root_path(r"\\server\share\repo"),
+            "//server/share/repo"
+        );
+        assert_eq!(
+            lexical_root_path(r"\\?\UNC\server\share\repo"),
+            "//server/share/repo"
+        );
+        let unc = FilesystemRoots::new(
+            lexical_root_path(r"\\server\share\repo"),
+            lexical_root_path(r"\\?\UNC\server\share\repo"),
+            "/tmp",
+        )
+        .expect("UNC roots normalize identically");
+        assert_eq!(unc.repo(), unc.home());
+    }
+
+    #[test]
+    fn lexical_root_path_fails_closed_on_relative_and_invalid_roots() {
+        for invalid in [
+            "",
+            ".",
+            "..",
+            "relative/path",
+            r"\\?\",
+            r"\\?\UNC\",
+            r"\\?\relative",
+            r"C:relative\path",
+        ] {
+            let candidate = lexical_root_path(invalid);
+            assert_eq!(
+                FilesystemRoots::new(candidate, "/home/dev", "/tmp"),
+                Err(ResourceError::NotAbsolute),
+                "expected {invalid:?} to fail closed as non-absolute"
+            );
+        }
     }
 }

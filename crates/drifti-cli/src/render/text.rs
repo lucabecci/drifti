@@ -65,6 +65,18 @@ fn render_doctor(
                 finding.check, finding.status, finding.explanation
             )?;
         }
+    } else if !result.ready {
+        for finding in result
+            .findings
+            .iter()
+            .filter(|finding| finding.status != "Available")
+        {
+            writeln!(
+                stdout,
+                "  {}: {} — {}",
+                finding.check, finding.status, finding.explanation
+            )?;
+        }
     }
     Ok(())
 }
