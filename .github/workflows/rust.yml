@@ -10,8 +10,12 @@ permissions:
 
 jobs:
   test:
-    name: fmt, clippy, test
-    runs-on: ubuntu-latest
+    name: fmt, clippy, test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-14, windows-latest]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -22,11 +26,163 @@ jobs:
           toolchain: 1.84.0
           components: rustfmt, clippy
 
+      - name: Record environment
+        run: |
+          rustc --version
+          cargo --version
+
       - name: Check formatting
         run: cargo fmt --all --check
 
       - name: Clippy
-        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
       - name: Test
-        run: cargo test --workspace --all-targets --all-features
+        run: cargo test --workspace --all-targets --all-features --locked
+
+  install-smoke:
+    name: install smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-14, windows-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@7e38f4b43b4db5c8dd498af069a4f6196df1d067
+        with:
+          toolchain: 1.84.0
+
+      - name: Record environment
+        run: |
+          rustc --version
+          cargo --version
+
+      - name: Install and smoke test (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          uname -a
+          INSTALL_ROOT="${RUNNER_TEMP}/drifti-install-root"
+          SMOKE_DIR="${RUNNER_TEMP}/drifti-smoke-work"
+          rm -rf "${INSTALL_ROOT}" "${SMOKE_DIR}"
+          mkdir -p "${INSTALL_ROOT}" "${SMOKE_DIR}"
+
+          cargo install --path crates/drifti-cli --locked --root "${INSTALL_ROOT}"
+
+          BIN="${INSTALL_ROOT}/bin/drifti"
+          if [[ ! -x "${BIN}" ]]; then
+            echo "Missing installed binary at ${BIN}" >&2
+            exit 1
+          fi
+
+          cd "${SMOKE_DIR}"
+
+          "${BIN}" --help
+          echo "help_exit=$?"
+
+          SENTINEL=$'# sentinel capability contract\nversion: 1\n'
+          printf '%s' "${SENTINEL}" > "${RUNNER_TEMP}/expected-drifti.yaml"
+          cp "${RUNNER_TEMP}/expected-drifti.yaml" drifti.yaml
+
+          "${BIN}" init
+          echo "init_1_exit=$?"
+          "${BIN}" init
+          echo "init_2_exit=$?"
+
+          if ! cmp -s drifti.yaml "${RUNNER_TEMP}/expected-drifti.yaml"; then
+            echo "Sentinel drifti.yaml was modified by repeated init" >&2
+            exit 1
+          fi
+
+          DOCTOR_TEXT="$("${BIN}" doctor)"
+          echo "doctor_text_exit=$?"
+          printf '%s\n' "${DOCTOR_TEXT}"
+
+          DOCTOR_JSON="$("${BIN}" --format json doctor)"
+          echo "doctor_json_exit=$?"
+          printf '%s\n' "${DOCTOR_JSON}"
+
+          if [[ "${RUNNER_OS}" == "macOS" ]]; then
+            grep -q "status: not_ready" <<< "${DOCTOR_TEXT}"
+            grep -q "ready: false" <<< "${DOCTOR_TEXT}"
+            grep -q "Unsupported" <<< "${DOCTOR_TEXT}"
+            grep -q '"ready":false' <<< "${DOCTOR_JSON}"
+            grep -q '"status":"Unsupported"' <<< "${DOCTOR_JSON}"
+          else
+            grep -q "store: open" <<< "${DOCTOR_TEXT}"
+            grep -q '"command":"doctor"' <<< "${DOCTOR_JSON}"
+          fi
+
+      - name: Install and smoke test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          [System.Environment]::OSVersion.VersionString
+          $installRoot = Join-Path $env:RUNNER_TEMP 'drifti-install-root'
+          $smokeDir = Join-Path $env:RUNNER_TEMP 'drifti-smoke-work'
+          if (Test-Path -LiteralPath $installRoot) { Remove-Item -Recurse -Force -LiteralPath $installRoot }
+          if (Test-Path -LiteralPath $smokeDir) { Remove-Item -Recurse -Force -LiteralPath $smokeDir }
+          New-Item -ItemType Directory -Force -Path $installRoot | Out-Null
+          New-Item -ItemType Directory -Force -Path $smokeDir | Out-Null
+
+          cargo install --path crates/drifti-cli --locked --root $installRoot
+          if ($LASTEXITCODE -ne 0) { throw "cargo install failed with exit code $LASTEXITCODE" }
+
+          $bin = Join-Path $installRoot 'bin\drifti.exe'
+          if (-not (Test-Path -LiteralPath $bin -PathType Leaf)) {
+            throw "Missing installed binary at $bin"
+          }
+
+          Push-Location $smokeDir
+          try {
+            & $bin --help
+            if ($LASTEXITCODE -ne 0) { throw "drifti --help failed with exit code $LASTEXITCODE" }
+            Write-Host "help_exit=$LASTEXITCODE"
+
+            $sentinel = "# sentinel capability contract`nversion: 1`n"
+            $contractPath = Join-Path $smokeDir 'drifti.yaml'
+            [System.IO.File]::WriteAllText($contractPath, $sentinel, [System.Text.UTF8Encoding]::new($false))
+
+            & $bin init
+            if ($LASTEXITCODE -ne 0) { throw "drifti init (1) failed with exit code $LASTEXITCODE" }
+            Write-Host "init_1_exit=$LASTEXITCODE"
+
+            & $bin init
+            if ($LASTEXITCODE -ne 0) { throw "drifti init (2) failed with exit code $LASTEXITCODE" }
+            Write-Host "init_2_exit=$LASTEXITCODE"
+
+            $actual = [System.IO.File]::ReadAllText($contractPath)
+            if ($actual -ne $sentinel) {
+              throw 'Sentinel drifti.yaml was modified by repeated init'
+            }
+
+            $doctorText = (& $bin doctor | Out-String)
+            if ($LASTEXITCODE -ne 0) { throw "drifti doctor failed with exit code $LASTEXITCODE" }
+            Write-Host "doctor_text_exit=$LASTEXITCODE"
+            Write-Host $doctorText
+
+            $doctorJson = (& $bin --format json doctor | Out-String)
+            if ($LASTEXITCODE -ne 0) { throw "drifti --format json doctor failed with exit code $LASTEXITCODE" }
+            Write-Host "doctor_json_exit=$LASTEXITCODE"
+            Write-Host $doctorJson
+
+            if ($doctorText -notmatch 'status: not_ready') { throw 'Expected status: not_ready in doctor output' }
+            if ($doctorText -notmatch 'ready: false') { throw 'Expected ready: false in doctor output' }
+            if ($doctorText -notmatch 'Unsupported') { throw 'Expected Unsupported observation finding in doctor output' }
+
+            $parsed = $doctorJson | ConvertFrom-Json
+            if ($parsed.command -ne 'doctor') { throw "Unexpected JSON command: $($parsed.command)" }
+            if ($parsed.status -ne 'not_ready') { throw "Unexpected JSON status: $($parsed.status)" }
+            if ($parsed.ready -ne $false) { throw "Unexpected JSON ready: $($parsed.ready)" }
+            if (-not ($parsed.findings | Where-Object { $_.status -eq 'Unsupported' })) {
+              throw 'Expected Unsupported finding in doctor JSON output'
+            }
+          } finally {
+            Pop-Location
+          }
