@@ -108,11 +108,18 @@ jobs:
           printf '%s\n' "${DOCTOR_JSON}"
 
           if [[ "${RUNNER_OS}" == "macOS" ]]; then
-            grep -q "status: not_ready" <<< "${DOCTOR_TEXT}"
-            grep -q "ready: false" <<< "${DOCTOR_TEXT}"
-            grep -q "Unsupported" <<< "${DOCTOR_TEXT}"
-            grep -q '"ready":false' <<< "${DOCTOR_JSON}"
-            grep -q '"status":"Unsupported"' <<< "${DOCTOR_JSON}"
+            grep -q "status: ok" <<< "${DOCTOR_TEXT}"
+            grep -q "ready: true" <<< "${DOCTOR_TEXT}"
+            grep -q "backend: portable (requested: auto)" <<< "${DOCTOR_TEXT}"
+            grep -q "fallback:" <<< "${DOCTOR_TEXT}"
+            grep -q '"selected_backend":"portable"' <<< "${DOCTOR_JSON}"
+
+            DOCTOR_LINUX_TEXT="$("${BIN}" doctor --backend linux)"
+            echo "doctor_linux_exit=$?"
+            printf '%s\n' "${DOCTOR_LINUX_TEXT}"
+            grep -q "status: not_ready" <<< "${DOCTOR_LINUX_TEXT}"
+            grep -q "ready: false" <<< "${DOCTOR_LINUX_TEXT}"
+            grep -q "Unsupported" <<< "${DOCTOR_LINUX_TEXT}"
           else
             grep -q "store: open" <<< "${DOCTOR_TEXT}"
             grep -q '"command":"doctor"' <<< "${DOCTOR_JSON}"
@@ -172,17 +179,25 @@ jobs:
             Write-Host "doctor_json_exit=$LASTEXITCODE"
             Write-Host $doctorJson
 
-            if ($doctorText -notmatch 'status: not_ready') { throw 'Expected status: not_ready in doctor output' }
-            if ($doctorText -notmatch 'ready: false') { throw 'Expected ready: false in doctor output' }
-            if ($doctorText -notmatch 'Unsupported') { throw 'Expected Unsupported observation finding in doctor output' }
+            if ($doctorText -notmatch 'status: ok') { throw 'Expected status: ok in doctor auto output' }
+            if ($doctorText -notmatch 'ready: true') { throw 'Expected ready: true in doctor auto output' }
+            if ($doctorText -notmatch 'backend: portable \(requested: auto\)') { throw 'Expected portable fallback in doctor auto output' }
+            if ($doctorText -notmatch 'fallback:') { throw 'Expected fallback reason in doctor auto output' }
 
             $parsed = $doctorJson | ConvertFrom-Json
             if ($parsed.command -ne 'doctor') { throw "Unexpected JSON command: $($parsed.command)" }
-            if ($parsed.status -ne 'not_ready') { throw "Unexpected JSON status: $($parsed.status)" }
-            if ($parsed.ready -ne $false) { throw "Unexpected JSON ready: $($parsed.ready)" }
-            if (-not ($parsed.findings | Where-Object { $_.status -eq 'Unsupported' })) {
-              throw 'Expected Unsupported finding in doctor JSON output'
-            }
+            if ($parsed.status -ne 'ok') { throw "Unexpected JSON status: $($parsed.status)" }
+            if ($parsed.ready -ne $true) { throw "Unexpected JSON ready: $($parsed.ready)" }
+            if ($parsed.selected_backend -ne 'portable') { throw "Unexpected JSON selected_backend: $($parsed.selected_backend)" }
+            if (-not $parsed.fallback_reason) { throw 'Expected fallback_reason in doctor JSON output' }
+
+            $doctorLinuxText = (& $bin doctor --backend linux | Out-String)
+            if ($LASTEXITCODE -ne 0) { throw "drifti doctor --backend linux failed with exit code $LASTEXITCODE" }
+            Write-Host "doctor_linux_exit=$LASTEXITCODE"
+            Write-Host $doctorLinuxText
+            if ($doctorLinuxText -notmatch 'status: not_ready') { throw 'Expected status: not_ready for --backend linux' }
+            if ($doctorLinuxText -notmatch 'ready: false') { throw 'Expected ready: false for --backend linux' }
+            if ($doctorLinuxText -notmatch 'Unsupported') { throw 'Expected Unsupported finding for --backend linux' }
           } finally {
             Pop-Location
           }
