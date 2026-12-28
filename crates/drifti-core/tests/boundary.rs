@@ -916,6 +916,7 @@ fn workspace_contains_initialized_crates() {
             "crates/drifti-core",
             "crates/drifti-observer",
             "crates/drifti-observer-linux",
+            "crates/drifti-observer-portable",
             "crates/drifti-store",
             "crates/drifti-cli",
         ]
