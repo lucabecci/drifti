@@ -45,15 +45,20 @@ fn render_doctor(
 ) -> io::Result<()> {
     writeln!(
         stdout,
-        "status: {}\nready: {}\nstore: {}",
+        "status: {}\nready: {}\nstore: {}\nbackend: {} (requested: {})",
         result.status.as_str(),
         result.ready,
         if result.store_open {
             "open"
         } else {
             "unavailable"
-        }
+        },
+        result.selected_backend.as_deref().unwrap_or("unavailable"),
+        result.requested_backend
     )?;
+    if let Some(reason) = &result.fallback_reason {
+        writeln!(stdout, "fallback: {reason}")?;
+    }
     if let Some(valid) = result.contract_valid {
         writeln!(stdout, "contract valid: {valid}")?;
     }

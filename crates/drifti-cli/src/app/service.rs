@@ -5,6 +5,8 @@
 
 use std::path::PathBuf;
 
+use drifti_observer::BackendSelection;
+
 use super::AppError;
 use crate::output::OutputConfig;
 use crate::result::CommandResult;
@@ -29,5 +31,9 @@ pub trait ApplicationServices {
     fn generate(&self, ctx: &CommandContext, write: bool) -> Result<CommandResult, AppError>;
     fn verify(&self, ctx: &CommandContext, command: &[String]) -> Result<ProcessOutcome, AppError>;
     fn diff(&self, ctx: &CommandContext) -> Result<CommandResult, AppError>;
-    fn doctor(&self, ctx: &CommandContext) -> Result<CommandResult, AppError>;
+    fn doctor(
+        &self,
+        ctx: &CommandContext,
+        backend: BackendSelection,
+    ) -> Result<CommandResult, AppError>;
 }

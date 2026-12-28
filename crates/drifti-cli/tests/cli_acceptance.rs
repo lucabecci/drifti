@@ -99,13 +99,17 @@ fn doctor_reports_unsupported_observation_on_non_linux() {
         output: text_output,
     };
 
-    let result = MvpApplicationServices.doctor(&ctx).expect("doctor service");
+    let result = MvpApplicationServices
+        .doctor(&ctx, drifti_observer::BackendSelection::Auto)
+        .expect("doctor service");
     let CommandResult::Doctor(ref doctor) = result else {
         panic!("expected doctor result");
     };
     assert_eq!(doctor.status, ResultStatus::NotReady);
     assert!(!doctor.ready);
     assert!(doctor.store_open);
+    assert_eq!(doctor.requested_backend, "auto");
+    assert!(doctor.selected_backend.is_none());
     assert!(doctor
         .findings
         .iter()
@@ -117,6 +121,7 @@ fn doctor_reports_unsupported_observation_on_non_linux() {
     });
     assert!(text.contains("status: not_ready"));
     assert!(text.contains("ready: false"));
+    assert!(text.contains("backend: unavailable (requested: auto)"));
     assert!(text.contains("Unsupported"));
 
     let json = render_to_string(|stdout| {
@@ -126,6 +131,8 @@ fn doctor_reports_unsupported_observation_on_non_linux() {
     assert_eq!(parsed["command"], "doctor");
     assert_eq!(parsed["status"], "not_ready");
     assert_eq!(parsed["ready"], false);
+    assert_eq!(parsed["requested_backend"], "auto");
+    assert!(parsed.get("selected_backend").is_none());
     assert_eq!(parsed["findings"][0]["status"], "Unsupported");
 }
 

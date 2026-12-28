@@ -81,7 +81,9 @@ pub fn dispatch<S: ApplicationServices>(
                 .map(|outcome| (outcome.result, Some(u16::from(outcome.process_exit))))
         }
         Commands::Diff => services.diff(&ctx).map(|result| (result, None)),
-        Commands::Doctor => services.doctor(&ctx).map(|result| (result, None)),
+        Commands::Doctor { backend } => services
+            .doctor(&ctx, backend.into())
+            .map(|result| (result, None)),
     };
 
     match outcome {

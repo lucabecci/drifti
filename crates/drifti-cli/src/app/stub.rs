@@ -47,7 +47,11 @@ impl ApplicationServices for StubApplicationServices {
         Err(AppError::NotImplemented { command: "diff" })
     }
 
-    fn doctor(&self, _ctx: &CommandContext) -> Result<crate::result::CommandResult, AppError> {
+    fn doctor(
+        &self,
+        _ctx: &CommandContext,
+        _backend: drifti_observer::BackendSelection,
+    ) -> Result<crate::result::CommandResult, AppError> {
         Err(AppError::NotImplemented { command: "doctor" })
     }
 }

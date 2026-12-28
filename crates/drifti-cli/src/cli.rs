@@ -3,9 +3,32 @@
 
 //! Clap command tree for the MVP CLI (SPEC-009).
 
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
+use drifti_observer::BackendSelection;
 
 use crate::output::{ColorPolicy, OutputFormat};
+
+/// CLI value enum for `--backend`.
+#[derive(ValueEnum, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum BackendArg {
+    /// Prefer usable Linux tracing; otherwise select portable when available.
+    #[default]
+    Auto,
+    /// Require the portable workspace observer.
+    Portable,
+    /// Require the native Linux observer.
+    Linux,
+}
+
+impl From<BackendArg> for BackendSelection {
+    fn from(arg: BackendArg) -> Self {
+        match arg {
+            BackendArg::Auto => Self::Auto,
+            BackendArg::Portable => Self::Portable,
+            BackendArg::Linux => Self::Linux,
+        }
+    }
+}
 
 #[derive(Parser, Debug)]
 #[command(
@@ -96,9 +119,13 @@ pub enum Commands {
     /// Check local prerequisites for observation and verification.
     #[command(
         about = "Check local prerequisites for observation and verification.",
-        after_help = "Example:\n  drifti doctor"
+        after_help = "Example:\n  drifti doctor\n  drifti doctor --backend linux"
     )]
-    Doctor,
+    Doctor {
+        /// Observation backend to evaluate (auto, portable, or linux).
+        #[arg(long, value_enum, default_value_t = BackendArg::Auto)]
+        backend: BackendArg,
+    },
 }
 
 impl DriftiCli {
