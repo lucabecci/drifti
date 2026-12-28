@@ -6,11 +6,23 @@
 use clap::CommandFactory;
 use drifti_cli::app::StubApplicationServices;
 use drifti_cli::cli::{Commands, DriftiCli};
-use drifti_cli::{run_with_services, EXIT_INTERNAL, EXIT_USAGE};
+use drifti_cli::{run_with_services, EXIT_INTERNAL, EXIT_SUCCESS, EXIT_USAGE};
 
 #[test]
 fn root_help_is_well_formed() {
     DriftiCli::command().debug_assert();
+}
+
+#[test]
+fn help_and_version_exit_zero() {
+    assert_eq!(
+        run_with_services(&StubApplicationServices, ["drifti", "--help"]),
+        i32::from(EXIT_SUCCESS)
+    );
+    assert_eq!(
+        run_with_services(&StubApplicationServices, ["drifti", "--version"]),
+        i32::from(EXIT_SUCCESS)
+    );
 }
 
 #[test]

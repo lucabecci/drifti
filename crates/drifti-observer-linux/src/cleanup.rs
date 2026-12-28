@@ -8,6 +8,8 @@
 //! non-blocking `wait` after `SIGKILL` does not reap it. A failed
 //! `pidfd_send_signal` is not a successful kill.
 
+#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
+
 use std::time::Duration;
 
 use crate::wait_status::DecodedWait;

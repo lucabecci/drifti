@@ -51,6 +51,32 @@ fn init_twice_succeeds() {
 }
 
 #[test]
+fn init_twice_preserves_existing_contract() {
+    let (dir, _guard) = isolated_workdir();
+    let sentinel = "# sentinel capability contract\nversion: 1\n";
+    let contract_file = dir.path().join("drifti.yaml");
+    fs::write(&contract_file, sentinel).expect("write sentinel contract");
+
+    let output = OutputConfig::new(OutputFormat::Text, false, false, ColorPolicy::Never);
+    let ctx = CommandContext {
+        cwd: dir.path().to_path_buf(),
+        output,
+    };
+
+    for _ in 0..2 {
+        let result = MvpApplicationServices.init(&ctx).expect("init service");
+        let CommandResult::Init(init) = result else {
+            panic!("expected init result");
+        };
+        assert_eq!(init.status, ResultStatus::Ok);
+        assert!(init.contract_present);
+    }
+
+    let after = fs::read_to_string(&contract_file).expect("read sentinel contract");
+    assert_eq!(after, sentinel);
+}
+
+#[test]
 fn doctor_returns_structured_result() {
     let (dir, _guard) = isolated_workdir();
     std::env::set_current_dir(dir.path()).expect("chdir");
@@ -60,6 +86,47 @@ fn doctor_returns_structured_result() {
     );
     let code = run_with_services(&MvpApplicationServices, ["drifti", "doctor"]);
     assert_eq!(code, i32::from(EXIT_SUCCESS));
+}
+
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn doctor_reports_unsupported_observation_on_non_linux() {
+    let (dir, _guard) = isolated_workdir();
+    let text_output = OutputConfig::new(OutputFormat::Text, false, false, ColorPolicy::Never);
+    let json_output = OutputConfig::new(OutputFormat::Json, false, false, ColorPolicy::Never);
+    let ctx = CommandContext {
+        cwd: dir.path().to_path_buf(),
+        output: text_output,
+    };
+
+    let result = MvpApplicationServices.doctor(&ctx).expect("doctor service");
+    let CommandResult::Doctor(ref doctor) = result else {
+        panic!("expected doctor result");
+    };
+    assert_eq!(doctor.status, ResultStatus::NotReady);
+    assert!(!doctor.ready);
+    assert!(doctor.store_open);
+    assert!(doctor
+        .findings
+        .iter()
+        .any(|finding| finding.status == "Unsupported"
+            && finding.explanation.to_lowercase().contains("unsupported")));
+
+    let text = render_to_string(|stdout| {
+        render_result(&result, &text_output, stdout).expect("text render");
+    });
+    assert!(text.contains("status: not_ready"));
+    assert!(text.contains("ready: false"));
+    assert!(text.contains("Unsupported"));
+
+    let json = render_to_string(|stdout| {
+        render_result(&result, &json_output, stdout).expect("json render");
+    });
+    let parsed: serde_json::Value = serde_json::from_str(json.trim()).expect("json doctor");
+    assert_eq!(parsed["command"], "doctor");
+    assert_eq!(parsed["status"], "not_ready");
+    assert_eq!(parsed["ready"], false);
+    assert_eq!(parsed["findings"][0]["status"], "Unsupported");
 }
 
 #[test]

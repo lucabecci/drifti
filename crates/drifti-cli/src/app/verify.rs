@@ -17,6 +17,7 @@ pub struct VerifySummary {
 
 /// Keeps the first occurrence of each canonical capability (SPEC-010 deduplication).
 #[must_use]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn dedupe_capabilities(capabilities: Vec<Capability>) -> Vec<Capability> {
     let mut seen = HashSet::new();
     capabilities

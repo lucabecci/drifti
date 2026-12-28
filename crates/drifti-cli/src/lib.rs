@@ -52,10 +52,10 @@ pub fn run_with_services<S: ApplicationServices>(
         Err(error) => {
             if error.use_stderr() {
                 error.print().expect("print clap error");
-            } else {
-                error.print().expect("print clap help");
+                return CLAP_USAGE_EXIT;
             }
-            return CLAP_USAGE_EXIT;
+            error.print().expect("print clap help");
+            return i32::from(EXIT_SUCCESS);
         }
     };
 
