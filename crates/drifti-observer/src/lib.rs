@@ -28,6 +28,7 @@ pub mod coverage;
 pub mod event;
 pub mod mock;
 pub mod observer;
+pub mod selection;
 pub mod sink;
 
 pub use coverage::{
@@ -40,5 +41,10 @@ pub use event::{
 pub use mock::{MockError, MockObserver, ObservationScript};
 pub use observer::{
     CommandSpec, ExecutionResult, ObservationFailureReason, Observer, ObserverError,
+};
+pub use selection::{
+    run_with_selection, select_backend, BackendProbe, BackendSelection, BackendStatus,
+    ObserverBackend, SelectedExecution, SelectedRunError, SelectionError, SelectionOutcome,
+    StaticBackendProbe,
 };
 pub use sink::{CursorError, EventCursor, EventSink, SinkError};
