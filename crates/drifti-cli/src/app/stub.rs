@@ -63,4 +63,14 @@ impl ApplicationServices for StubApplicationServices {
     ) -> Result<crate::result::CommandResult, AppError> {
         Err(AppError::NotImplemented { command: "doctor" })
     }
+
+    fn claude_code(
+        &self,
+        _ctx: &CommandContext,
+        _action: crate::cli::ClaudeCodeAction,
+    ) -> Result<crate::result::CommandResult, AppError> {
+        Err(AppError::NotImplemented {
+            command: "claude-code",
+        })
+    }
 }

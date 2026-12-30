@@ -55,6 +55,7 @@ pub enum CommandResult {
     Init(InitResult),
     Run(RunResult),
     Doctor(DoctorResult),
+    ClaudeCode(ClaudeCodeResult),
     Observe(ObserveResult),
     Verify(VerifyResult),
     Learn(LearnResult),
@@ -79,6 +80,7 @@ impl CommandResult {
             Self::Learn(result) => status_to_exit(result.status),
             Self::Diff(result) => status_to_exit(result.status),
             Self::Doctor(_) => CommandExitClass::Success,
+            Self::ClaudeCode(_) => CommandExitClass::Success,
             Self::Generate(result) => match result.status {
                 ResultStatus::Ok => CommandExitClass::Success,
                 ResultStatus::InvalidContract => CommandExitClass::InvalidContract,
@@ -255,4 +257,26 @@ pub struct DiffResult {
     pub status: ResultStatus,
     pub contract_present: bool,
     pub findings: Vec<DriftFindingView>,
+}
+
+/// Structured output for `drifti claude-code <status|setup|uninstall|hook-ingest>`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClaudeCodeResult {
+    pub status: ResultStatus,
+    pub action: String,
+    pub pinned_version_range: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version_status: Option<crate::integrations::claude_code::VersionStatus>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub settings_path: Option<String>,
+    pub consent_required: bool,
+    pub wrote_config: bool,
+    pub changed: bool,
+    pub preserved_hook_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview_json: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ingested: Option<crate::integrations::claude_code::IngestOutcome>,
 }
