@@ -5,8 +5,8 @@ use std::io::{self, Write};
 
 use crate::output::OutputConfig;
 use crate::result::{
-    CommandResult, DiffResult, DoctorResult, GenerateResult, InitResult, LearnResult,
-    ObserveResult, RunExitStatus, RunResult, VerifyResult,
+    ClaudeCodeResult, CommandResult, DiffResult, DoctorResult, GenerateResult, InitResult,
+    LearnResult, ObserveResult, RunExitStatus, RunResult, VerifyResult,
 };
 
 pub fn render(
@@ -19,6 +19,7 @@ pub fn render(
         CommandResult::Init(body) => render_init(body, stdout),
         CommandResult::Run(body) => render_run(body, stdout),
         CommandResult::Doctor(body) => render_doctor(body, output, stdout),
+        CommandResult::ClaudeCode(body) => render_claude_code(body, stdout),
         CommandResult::Observe(body) => render_observe(body, stdout),
         CommandResult::Verify(body) => render_verify(body, stdout),
         CommandResult::Learn(body) => render_learn(body, output, stdout),
@@ -245,6 +246,62 @@ fn render_diff(result: &DiffResult, stdout: &mut impl Write) -> io::Result<()> {
     )?;
     for finding in &result.findings {
         writeln!(stdout, "  {}", finding.kind)?;
+    }
+    Ok(())
+}
+
+fn render_claude_code(result: &ClaudeCodeResult, stdout: &mut impl Write) -> io::Result<()> {
+    writeln!(
+        stdout,
+        "integration: claude_code\naction: {}\nstatus: {}\npinned version: {}",
+        result.action,
+        result.status.as_str(),
+        result.pinned_version_range
+    )?;
+    if let Some(warning) = &result.warning {
+        writeln!(stdout, "warning: {}", sanitize_terminal_text(warning))?;
+    }
+    if let Some(path) = &result.settings_path {
+        writeln!(stdout, "settings: {}", sanitize_terminal_text(path))?;
+    }
+    if result.action == "setup" || result.action == "uninstall" || result.action == "status" {
+        writeln!(
+            stdout,
+            "changed: {}\nwrote config: {}\npreserved existing hooks: {}",
+            result.changed, result.wrote_config, result.preserved_hook_count
+        )?;
+    }
+    if result.consent_required {
+        writeln!(
+            stdout,
+            "preview only: pass --yes to apply the configuration changes below"
+        )?;
+    }
+    if let Some(preview) = &result.preview_json {
+        for line in preview.lines() {
+            writeln!(stdout, "{}", sanitize_terminal_text(line))?;
+        }
+    }
+    if let Some(ingested) = &result.ingested {
+        let (event, outcome_label) = match ingested {
+            crate::integrations::claude_code::IngestOutcome::Recorded { event } => {
+                (event, "recorded")
+            }
+            crate::integrations::claude_code::IngestOutcome::Duplicate { event } => {
+                (event, "duplicate")
+            }
+            crate::integrations::claude_code::IngestOutcome::CapacityReached { event } => {
+                (event, "capacity_reached")
+            }
+        };
+        writeln!(
+            stdout,
+            "source: {} (advisory, not OS evidence)\nhook_event: {}\ntool: {}\noutcome: {}",
+            event.source.as_str(),
+            sanitize_terminal_text(&event.hook_event),
+            sanitize_terminal_text(&event.tool_name),
+            outcome_label
+        )?;
     }
     Ok(())
 }

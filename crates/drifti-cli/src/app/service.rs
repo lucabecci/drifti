@@ -42,4 +42,9 @@ pub trait ApplicationServices {
         ctx: &CommandContext,
         backend: BackendSelection,
     ) -> Result<CommandResult, AppError>;
+    fn claude_code(
+        &self,
+        ctx: &CommandContext,
+        action: crate::cli::ClaudeCodeAction,
+    ) -> Result<CommandResult, AppError>;
 }

@@ -142,6 +142,54 @@ pub enum Commands {
         #[arg(long, value_enum, default_value_t = BackendArg::Auto)]
         backend: BackendArg,
     },
+
+    /// Manage opt-in Claude Code hook integration.
+    #[command(
+        name = "claude-code",
+        about = "Manage opt-in Claude Code hook integration (preview before writing).",
+        after_help = "Example:\n  drifti claude-code status\n  drifti claude-code setup\n  drifti claude-code setup --yes\n  drifti claude-code uninstall --yes"
+    )]
+    ClaudeCode {
+        #[command(subcommand)]
+        action: ClaudeCodeAction,
+    },
+}
+
+/// Subcommands for `drifti claude-code`.
+#[derive(Subcommand, Debug, Clone, PartialEq, Eq)]
+pub enum ClaudeCodeAction {
+    /// Check Claude Code version compatibility and hook installation status.
+    Status {
+        /// Path or name of the Claude Code binary to probe.
+        #[arg(long, default_value = "claude")]
+        binary: String,
+        /// Override path to the Claude Code settings JSON file.
+        #[arg(long)]
+        settings_path: Option<std::path::PathBuf>,
+    },
+    /// Preview or apply opt-in Claude Code hooks (`--yes` required to write).
+    Setup {
+        /// Confirm consent to write the previewed hook configuration.
+        #[arg(long)]
+        yes: bool,
+        /// Path or name of the Claude Code binary to probe.
+        #[arg(long, default_value = "claude")]
+        binary: String,
+        /// Override path to the Claude Code settings JSON file.
+        #[arg(long)]
+        settings_path: Option<std::path::PathBuf>,
+    },
+    /// Preview or remove only Drifti-owned Claude Code hook entries (`--yes` required to write).
+    Uninstall {
+        /// Confirm consent to remove Drifti-owned hook entries.
+        #[arg(long)]
+        yes: bool,
+        /// Override path to the Claude Code settings JSON file.
+        #[arg(long)]
+        settings_path: Option<std::path::PathBuf>,
+    },
+    /// Ingest one sanitized Claude Code hook event from stdin (called by Claude Code hooks).
+    HookIngest,
 }
 
 impl DriftiCli {

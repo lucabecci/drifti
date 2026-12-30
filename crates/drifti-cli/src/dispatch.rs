@@ -96,6 +96,9 @@ pub fn dispatch<S: ApplicationServices>(
         Commands::Doctor { backend } => services
             .doctor(&ctx, backend.into())
             .map(|result| (result, None)),
+        Commands::ClaudeCode { action } => services
+            .claude_code(&ctx, action)
+            .map(|result| (result, None)),
     };
 
     match outcome {

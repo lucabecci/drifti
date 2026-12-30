@@ -208,7 +208,15 @@ fn subcommand_help_smoke() {
 fn subcommand_help_lists_examples() {
     let root = DriftiCli::command();
     for name in [
-        "init", "run", "observe", "learn", "generate", "verify", "diff", "doctor",
+        "init",
+        "run",
+        "observe",
+        "learn",
+        "generate",
+        "verify",
+        "diff",
+        "doctor",
+        "claude-code",
     ] {
         let sub = root
             .find_subcommand(name)

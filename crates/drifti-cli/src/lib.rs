@@ -12,6 +12,7 @@ pub mod app;
 pub mod cli;
 pub mod dispatch;
 pub mod exit;
+pub mod integrations;
 pub mod output;
 pub mod render;
 pub mod result;
