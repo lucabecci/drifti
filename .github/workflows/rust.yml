@@ -125,6 +125,27 @@ jobs:
             grep -q '"command":"doctor"' <<< "${DOCTOR_JSON}"
           fi
 
+          RUN_OUT="$("${BIN}" run --backend portable -- sh "${GITHUB_WORKSPACE}/examples/local-demo/demo.sh" "smoke café.txt")"
+          echo "run_exit=$?"
+          printf '%s\n' "${RUN_OUT}"
+          grep -q "coverage: incomplete" <<< "${RUN_OUT}"
+          grep -q "+ smoke café.txt" <<< "${RUN_OUT}"
+
+          set +e
+          "${BIN}" run --backend portable -- sh -c 'exit 17' > /dev/null
+          FAIL_EXIT=$?
+          "${BIN}" run --backend portable -- drifti-missing-command-9f8e7d6c > /dev/null 2>&1
+          MISSING_EXIT=$?
+          set -e
+          echo "failing_child_exit=${FAIL_EXIT} missing_cmd_exit=${MISSING_EXIT}"
+          test "${FAIL_EXIT}" -eq 17
+          test "${MISSING_EXIT}" -eq 120
+
+          if ! cmp -s drifti.yaml "${RUNNER_TEMP}/expected-drifti.yaml"; then
+            echo "Sentinel drifti.yaml was modified by drifti run" >&2
+            exit 1
+          fi
+
       - name: Install and smoke test (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -198,6 +219,24 @@ jobs:
             if ($doctorLinuxText -notmatch 'status: not_ready') { throw 'Expected status: not_ready for --backend linux' }
             if ($doctorLinuxText -notmatch 'ready: false') { throw 'Expected ready: false for --backend linux' }
             if ($doctorLinuxText -notmatch 'Unsupported') { throw 'Expected Unsupported finding for --backend linux' }
+
+            $demoScript = Join-Path $env:GITHUB_WORKSPACE 'examples\local-demo\demo.ps1'
+            $runOut = (& $bin run --backend portable -- pwsh -NoProfile -File $demoScript 'smoke café.txt' | Out-String)
+            if ($LASTEXITCODE -ne 0) { throw "drifti run failed with exit code $LASTEXITCODE" }
+            Write-Host "run_exit=$LASTEXITCODE"
+            Write-Host $runOut
+            if ($runOut -notmatch 'coverage: incomplete') { throw 'Expected coverage: incomplete in run output' }
+            if ($runOut -notmatch '\+ smoke café\.txt') { throw 'Expected added Unicode/space file in run output' }
+
+            & $bin run --backend portable -- cmd /C 'exit 17' | Out-Null
+            if ($LASTEXITCODE -ne 17) { throw "Expected failing child exit 17, got $LASTEXITCODE" }
+            & $bin run --backend portable -- drifti-missing-command-9f8e7d6c 2>&1 | Out-Null
+            if ($LASTEXITCODE -ne 120) { throw "Expected missing command spawn error 120, got $LASTEXITCODE" }
+
+            $actualAfterRun = [System.IO.File]::ReadAllText($contractPath)
+            if ($actualAfterRun -ne $sentinel) {
+              throw 'Sentinel drifti.yaml was modified by drifti run'
+            }
           } finally {
             Pop-Location
           }
