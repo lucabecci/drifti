@@ -167,6 +167,7 @@ dependencies = [
  "drifti-core",
  "drifti-observer",
  "drifti-observer-linux",
+ "drifti-observer-portable",
  "drifti-store",
  "serde",
  "serde_json",
@@ -197,6 +198,16 @@ version = "0.1.0"
 dependencies = [
  "drifti-observer",
  "libc",
+]
+
+[[package]]
+name = "drifti-observer-portable"
+version = "0.1.0"
+dependencies = [
+ "drifti-observer",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

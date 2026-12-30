@@ -1,0 +1,25 @@
+[package]
+name = "drifti-observer-portable"
+version = "0.1.0"
+description = "Portable workspace-change observer backend for Drifti"
+publish = false
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+drifti-observer = { path = "../drifti-observer" }
+serde = { version = "1.0.217", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1.0.138"
+tempfile = "=3.16.0"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "portable-fixture"
+path = "fixtures/portable_fixture.rs"

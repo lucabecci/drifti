@@ -183,3 +183,40 @@ fn incomplete_portable_or_degraded_evidence_never_produces_clean_verification() 
         EXIT_VIOLATION
     );
 }
+
+#[test]
+fn portable_observer_never_feeds_snapshots_into_trusted_policy_learning() {
+    use drifti_cli::app::{AppError, ApplicationServices};
+    use drifti_observer_portable::PortableObserver;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join("note.txt"), "before").expect("seed");
+
+    let observer =
+        PortableObserver::new(ExecutionId::from_raw(201)).with_workspace_root(dir.path());
+    let (sink, _cursor) = EventSink::bounded(NonZeroUsize::new(8).expect("capacity"));
+    // Use a guaranteed-missing binary or no-op? Even a failed launch or real run
+    // must never populate `.drifti/` or `drifti.yaml`.
+    #[cfg(unix)]
+    let command = CommandSpec::try_new("true", Vec::<String>::new(), None).expect("cmd");
+    #[cfg(windows)]
+    let command =
+        CommandSpec::try_new("cmd", vec!["/C".to_owned(), "exit 0".to_owned()], None).expect("cmd");
+
+    let (_sink, result) = observer.run_with_report(command, sink);
+    let (_exec, _report) = result.expect("portable run");
+
+    // Portable snapshots must never create `.drifti/` store entries or `drifti.yaml`.
+    assert!(!dir.path().join(".drifti").exists());
+    assert!(!dir.path().join("drifti.yaml").exists());
+
+    // Learning on this workspace must still find zero trusted executions.
+    let ctx = CommandContext {
+        cwd: dir.path().to_path_buf(),
+        output: OutputConfig::new(OutputFormat::Json, false, false, ColorPolicy::Never),
+    };
+    let learn_err = MvpApplicationServices
+        .learn(&ctx)
+        .expect_err("portable snapshots must not enter trusted policy learning");
+    assert!(matches!(learn_err, AppError::User { .. }));
+}

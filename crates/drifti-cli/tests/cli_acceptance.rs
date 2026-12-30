@@ -90,7 +90,7 @@ fn doctor_returns_structured_result() {
 
 #[cfg(not(target_os = "linux"))]
 #[test]
-fn doctor_reports_unsupported_observation_on_non_linux() {
+fn doctor_reports_portable_fallback_and_unsupported_linux_on_non_linux() {
     let (dir, _guard) = isolated_workdir();
     let text_output = OutputConfig::new(OutputFormat::Text, false, false, ColorPolicy::Never);
     let json_output = OutputConfig::new(OutputFormat::Json, false, false, ColorPolicy::Never);
@@ -99,41 +99,63 @@ fn doctor_reports_unsupported_observation_on_non_linux() {
         output: text_output,
     };
 
-    let result = MvpApplicationServices
+    // Default `auto` selects portable and surfaces the fallback reason.
+    let auto_result = MvpApplicationServices
         .doctor(&ctx, drifti_observer::BackendSelection::Auto)
-        .expect("doctor service");
-    let CommandResult::Doctor(ref doctor) = result else {
+        .expect("doctor auto");
+    let CommandResult::Doctor(ref auto_doctor) = auto_result else {
         panic!("expected doctor result");
     };
-    assert_eq!(doctor.status, ResultStatus::NotReady);
-    assert!(!doctor.ready);
-    assert!(doctor.store_open);
-    assert_eq!(doctor.requested_backend, "auto");
-    assert!(doctor.selected_backend.is_none());
-    assert!(doctor
+    assert_eq!(auto_doctor.status, ResultStatus::Ok);
+    assert!(auto_doctor.ready);
+    assert!(auto_doctor.store_open);
+    assert_eq!(auto_doctor.requested_backend, "auto");
+    assert_eq!(auto_doctor.selected_backend.as_deref(), Some("portable"));
+    assert!(auto_doctor.fallback_reason.is_some());
+
+    let auto_text = render_to_string(|stdout| {
+        render_result(&auto_result, &text_output, stdout).expect("text render");
+    });
+    assert!(auto_text.contains("status: ok"));
+    assert!(auto_text.contains("ready: true"));
+    assert!(auto_text.contains("backend: portable (requested: auto)"));
+    assert!(auto_text.contains("fallback:"));
+
+    let auto_json = render_to_string(|stdout| {
+        render_result(&auto_result, &json_output, stdout).expect("json render");
+    });
+    let parsed_auto: serde_json::Value =
+        serde_json::from_str(auto_json.trim()).expect("json doctor auto");
+    assert_eq!(parsed_auto["command"], "doctor");
+    assert_eq!(parsed_auto["status"], "ok");
+    assert_eq!(parsed_auto["ready"], true);
+    assert_eq!(parsed_auto["selected_backend"], "portable");
+    assert!(parsed_auto["fallback_reason"].is_string());
+
+    // Explicit `--backend linux` still reports unsupported observation on non-Linux.
+    let linux_result = MvpApplicationServices
+        .doctor(&ctx, drifti_observer::BackendSelection::Linux)
+        .expect("doctor linux");
+    let CommandResult::Doctor(ref linux_doctor) = linux_result else {
+        panic!("expected doctor result");
+    };
+    assert_eq!(linux_doctor.status, ResultStatus::NotReady);
+    assert!(!linux_doctor.ready);
+    assert_eq!(linux_doctor.requested_backend, "linux");
+    assert!(linux_doctor.selected_backend.is_none());
+    assert!(linux_doctor
         .findings
         .iter()
         .any(|finding| finding.status == "Unsupported"
             && finding.explanation.to_lowercase().contains("unsupported")));
 
-    let text = render_to_string(|stdout| {
-        render_result(&result, &text_output, stdout).expect("text render");
+    let linux_text = render_to_string(|stdout| {
+        render_result(&linux_result, &text_output, stdout).expect("text render");
     });
-    assert!(text.contains("status: not_ready"));
-    assert!(text.contains("ready: false"));
-    assert!(text.contains("backend: unavailable (requested: auto)"));
-    assert!(text.contains("Unsupported"));
-
-    let json = render_to_string(|stdout| {
-        render_result(&result, &json_output, stdout).expect("json render");
-    });
-    let parsed: serde_json::Value = serde_json::from_str(json.trim()).expect("json doctor");
-    assert_eq!(parsed["command"], "doctor");
-    assert_eq!(parsed["status"], "not_ready");
-    assert_eq!(parsed["ready"], false);
-    assert_eq!(parsed["requested_backend"], "auto");
-    assert!(parsed.get("selected_backend").is_none());
-    assert_eq!(parsed["findings"][0]["status"], "Unsupported");
+    assert!(linux_text.contains("status: not_ready"));
+    assert!(linux_text.contains("ready: false"));
+    assert!(linux_text.contains("backend: unavailable (requested: linux)"));
+    assert!(linux_text.contains("Unsupported"));
 }
 
 #[test]

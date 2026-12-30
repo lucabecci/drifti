@@ -93,8 +93,11 @@ pub fn collect_doctor_diagnostics(requested: BackendSelection) -> DoctorDiagnost
 }
 
 fn host_probe_and_findings() -> (StaticBackendProbe, Vec<DoctorFindingView>) {
-    let portable =
-        BackendStatus::unavailable("Portable workspace observer is not available in this build.");
+    let portable = if drifti_observer_portable::PORTABLE_BACKEND_COMPILED {
+        BackendStatus::Available
+    } else {
+        BackendStatus::unavailable("Portable workspace observer is not available in this build.")
+    };
 
     #[cfg(target_os = "linux")]
     {
