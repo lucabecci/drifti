@@ -99,6 +99,7 @@ pub fn dispatch<S: ApplicationServices>(
         Commands::ClaudeCode { action } => services
             .claude_code(&ctx, action)
             .map(|result| (result, None)),
+        Commands::Codex { action } => services.codex(&ctx, action).map(|result| (result, None)),
     };
 
     match outcome {

@@ -47,4 +47,9 @@ pub trait ApplicationServices {
         ctx: &CommandContext,
         action: crate::cli::ClaudeCodeAction,
     ) -> Result<CommandResult, AppError>;
+    fn codex(
+        &self,
+        ctx: &CommandContext,
+        action: crate::cli::CodexAction,
+    ) -> Result<CommandResult, AppError>;
 }
