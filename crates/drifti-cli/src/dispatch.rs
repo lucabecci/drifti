@@ -54,6 +54,18 @@ pub fn dispatch<S: ApplicationServices>(
     let mut stdout = io::stdout();
     let outcome = match cli.command {
         Commands::Init => services.init(&ctx).map(|result| (result, None)),
+        Commands::Run { backend, .. } => {
+            let command = match validate_wrapped_command(raw_args, "run") {
+                Ok(command) => command,
+                Err(error) => {
+                    let _ = writeln!(io::stderr(), "error: {error}");
+                    return EXIT_USAGE;
+                }
+            };
+            services
+                .run(&ctx, backend.into(), &command)
+                .map(|outcome| (outcome.result, Some(u16::from(outcome.process_exit))))
+        }
         Commands::Observe { .. } => {
             let command = match validate_wrapped_command(raw_args, "observe") {
                 Ok(command) => command,

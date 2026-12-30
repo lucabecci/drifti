@@ -92,6 +92,12 @@ pub fn collect_doctor_diagnostics(requested: BackendSelection) -> DoctorDiagnost
     evaluate_doctor_selection(requested, &probe, findings)
 }
 
+/// Returns the host [`StaticBackendProbe`] shared by `doctor` and `run`.
+#[must_use]
+pub fn host_backend_probe() -> StaticBackendProbe {
+    host_probe_and_findings().0
+}
+
 fn host_probe_and_findings() -> (StaticBackendProbe, Vec<DoctorFindingView>) {
     let portable = if drifti_observer_portable::PORTABLE_BACKEND_COMPILED {
         BackendStatus::Available

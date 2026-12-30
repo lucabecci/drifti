@@ -4,7 +4,10 @@
 //! Default production wiring for MVP commands.
 
 use std::fs;
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::Instant;
 
 use drifti_core::contract::{
     parse_contract, resolve_comparable_capabilities, AcceptedContract, ContractProposal,
@@ -13,18 +16,25 @@ use drifti_core::diff::diff;
 use drifti_core::policy::{Coverage, RuleEffect};
 use drifti_core::presentation::{classify_presentation, PresentationThresholds};
 use drifti_core::resource::FilesystemRoots;
-use drifti_observer::{BackendProbe, BackendSelection};
+use drifti_observer::{
+    select_backend, BackendProbe, BackendSelection, CommandSpec, CursorError, EventSink,
+    ExecutionId as ObserverExecutionId, ObservationCoverage, ObservationFailureReason,
+    ObserverBackend, ObserverError, SelectionOutcome,
+};
+use drifti_observer_portable::PortableObserver;
 use drifti_store::{CoverageStatus, Store, STATE_DIR};
 
 use super::generate::proposal_document;
-use super::preflight::{collect_doctor_diagnostics, evaluate_doctor_selection, DoctorDiagnostics};
+use super::preflight::{
+    collect_doctor_diagnostics, evaluate_doctor_selection, host_backend_probe, DoctorDiagnostics,
+};
 #[cfg(target_os = "linux")]
 use super::preflight::{ensure_observer_preflight, ObservationRunOptions};
 use super::store_learning::learning_input_from_store;
 use super::{AppError, ApplicationServices, CommandContext, ProcessOutcome};
 use crate::result::{
     CommandResult, DiffResult, DoctorResult, DriftFindingView, GenerateResult, InitResult,
-    LearnResult, ProfileCapabilityView, ResultStatus,
+    LearnResult, ProfileCapabilityView, ResultStatus, RunEvidenceSummary, RunExitStatus, RunResult,
 };
 
 const CONTRACT_FILE: &str = "drifti.yaml";
@@ -55,6 +65,16 @@ impl ApplicationServices for MvpApplicationServices {
             contract_present: contract_path(&ctx.cwd).is_file(),
             store_path: Some(store.path().display().to_string()),
         }))
+    }
+
+    fn run(
+        &self,
+        ctx: &CommandContext,
+        backend: BackendSelection,
+        command: &[String],
+    ) -> Result<ProcessOutcome, AppError> {
+        let probe = host_backend_probe();
+        run_with_probe(ctx, backend, &probe, command)
     }
 
     fn observe(
@@ -421,6 +441,70 @@ mod linux {
         })
     }
 
+    pub(super) fn run_linux(
+        selection: SelectionOutcome,
+        program: &str,
+        command_spec: CommandSpec,
+    ) -> Result<ProcessOutcome, AppError> {
+        let started = Instant::now();
+        let (sink, cursor) = EventSink::bounded(NonZeroUsize::new(256).expect("capacity"));
+        let collector = thread::spawn(move || {
+            let mut count: u64 = 0;
+            loop {
+                match cursor.recv() {
+                    Ok(_) => count = count.saturating_add(1),
+                    Err(CursorError::Disconnected) => break,
+                    Err(CursorError::Empty | CursorError::TimedOut) => {}
+                }
+            }
+            count
+        });
+        let observer = LinuxObserver::new(ObserverExecutionId::from_raw(1));
+        let (sink, run_result) = observer.run(command_spec, sink);
+        drop(sink);
+        let events_observed = collector.join().unwrap_or(0);
+        let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+
+        let execution = run_result.map_err(|error| map_run_observer_error(program, error))?;
+        let coverage_status = execution.coverage().status();
+        let (exit_status, child_exit, process_exit) = map_exit_outcome(execution.exit_code(), None);
+        let mut not_observed = Vec::new();
+        for domain in execution.coverage().unsupported_domains() {
+            not_observed.push(format!("{} domain unsupported", domain.as_str()));
+        }
+        if !coverage_status.is_complete() {
+            not_observed.push(
+                "Linux ptrace coverage is incomplete; some kernel paths or short-lived activity may not be fully decoded."
+                    .to_owned(),
+            );
+        }
+
+        let result = CommandResult::Run(RunResult {
+            status: coverage_to_result_status(coverage_status),
+            requested_backend: selection.requested.as_str().to_owned(),
+            backend: selection.selected.as_str().to_owned(),
+            fallback_reason: selection.fallback_reason,
+            coverage: coverage_name(coverage_status).to_owned(),
+            elapsed_ms,
+            exit_status,
+            child_exit,
+            signal: None,
+            evidence: RunEvidenceSummary {
+                added: Vec::new(),
+                modified: Vec::new(),
+                deleted: Vec::new(),
+                events_observed,
+                skipped_files: 0,
+                truncated: false,
+            },
+            not_observed,
+        });
+        Ok(ProcessOutcome {
+            result,
+            process_exit,
+        })
+    }
+
     fn map_store_event(
         event: drifti_observer::ObservedEvent,
     ) -> Option<drifti_core::observation::ObservedEvent> {
@@ -493,7 +577,157 @@ mod linux {
 }
 
 #[cfg(target_os = "linux")]
-use linux::{observe_linux, verify_linux};
+use linux::{observe_linux, run_linux, verify_linux};
+
+fn run_with_probe(
+    ctx: &CommandContext,
+    requested: BackendSelection,
+    probe: &dyn BackendProbe,
+    command: &[String],
+) -> Result<ProcessOutcome, AppError> {
+    let selection = select_backend(requested, probe).map_err(|error| AppError::User {
+        message: error.to_string(),
+    })?;
+    let program = command.first().ok_or_else(|| AppError::User {
+        message: "run requires a command after `--`".to_owned(),
+    })?;
+    let args: Vec<String> = command.iter().skip(1).cloned().collect();
+    let command_spec = CommandSpec::try_new(program, args, Some(ctx.cwd.display().to_string()))
+        .map_err(|error| AppError::User {
+            message: format!("invalid command: {error}"),
+        })?;
+
+    match selection.selected {
+        ObserverBackend::Portable => run_portable(ctx, selection, program, command_spec),
+        ObserverBackend::Linux => {
+            #[cfg(target_os = "linux")]
+            {
+                run_linux(selection, program, command_spec)
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                let _ = (program, command_spec);
+                Err(AppError::User {
+                    message: "linux backend is unavailable on this host".to_owned(),
+                })
+            }
+        }
+    }
+}
+
+fn run_portable(
+    ctx: &CommandContext,
+    selection: SelectionOutcome,
+    program: &str,
+    command_spec: CommandSpec,
+) -> Result<ProcessOutcome, AppError> {
+    let started = Instant::now();
+    let (sink, cursor) = EventSink::bounded(NonZeroUsize::new(256).expect("capacity"));
+    let collector = thread::spawn(move || {
+        let mut count: u64 = 0;
+        loop {
+            match cursor.recv() {
+                Ok(_) => count = count.saturating_add(1),
+                Err(CursorError::Disconnected) => break,
+                Err(CursorError::Empty | CursorError::TimedOut) => {}
+            }
+        }
+        count
+    });
+
+    let observer =
+        PortableObserver::new(ObserverExecutionId::from_raw(1)).with_workspace_root(&ctx.cwd);
+    let (sink, run_result) = observer.run_with_report(command_spec, sink);
+    drop(sink);
+    let events_observed = collector.join().unwrap_or(0);
+    let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+
+    let (execution, report) = run_result.map_err(|error| map_run_observer_error(program, error))?;
+    let coverage_status = execution.coverage().status();
+    let (exit_status, child_exit, process_exit) = map_exit_outcome(report.exit_code, report.signal);
+    let skipped_files: usize = report.skipped_counts.values().copied().sum();
+
+    let result = CommandResult::Run(RunResult {
+        status: coverage_to_result_status(coverage_status),
+        requested_backend: selection.requested.as_str().to_owned(),
+        backend: selection.selected.as_str().to_owned(),
+        fallback_reason: selection.fallback_reason,
+        coverage: coverage_name(coverage_status).to_owned(),
+        elapsed_ms,
+        exit_status,
+        child_exit,
+        signal: report.signal,
+        evidence: RunEvidenceSummary {
+            added: report.delta.added,
+            modified: report.delta.modified,
+            deleted: report.delta.deleted,
+            events_observed,
+            skipped_files,
+            truncated: report.truncated,
+        },
+        not_observed: report.limitations,
+    });
+    Ok(ProcessOutcome {
+        result,
+        process_exit,
+    })
+}
+
+fn map_run_observer_error(program: &str, error: ObserverError) -> AppError {
+    let safe_program = crate::render::text::sanitize_terminal_text(program);
+    match error {
+        ObserverError::ObservationFailed {
+            reason: ObservationFailureReason::Launch,
+        } => AppError::Internal {
+            message: format!("spawn error: failed to launch `{safe_program}`"),
+        },
+        ObserverError::ObservationFailed {
+            reason: ObservationFailureReason::TraceInterrupted,
+        } => AppError::Internal {
+            message: format!(
+                "interrupted run: observation stopped before `{safe_program}` completed"
+            ),
+        },
+        other => AppError::Internal {
+            message: format!("observation failed: {other}"),
+        },
+    }
+}
+
+fn map_exit_outcome(
+    exit_code: Option<i32>,
+    signal: Option<i32>,
+) -> (RunExitStatus, Option<u8>, u8) {
+    match exit_code {
+        Some(code) => {
+            let clamped = u8::try_from(code).unwrap_or(if code < 0 { 1 } else { u8::MAX });
+            (RunExitStatus::Exited, Some(clamped), clamped)
+        }
+        None => {
+            let interrupted_code = signal
+                .and_then(|sig| u8::try_from(128i32.saturating_add(sig).min(255)).ok())
+                .unwrap_or(130);
+            (RunExitStatus::Interrupted, None, interrupted_code)
+        }
+    }
+}
+
+fn coverage_name(status: ObservationCoverage) -> &'static str {
+    match status {
+        ObservationCoverage::Complete => "complete",
+        ObservationCoverage::Incomplete => "incomplete",
+        ObservationCoverage::Unsupported => "unsupported",
+    }
+}
+
+fn coverage_to_result_status(status: ObservationCoverage) -> ResultStatus {
+    match status {
+        ObservationCoverage::Complete => ResultStatus::Ok,
+        ObservationCoverage::Incomplete | ObservationCoverage::Unsupported => {
+            ResultStatus::Incomplete
+        }
+    }
+}
 
 fn contract_path(cwd: &Path) -> PathBuf {
     cwd.join(CONTRACT_FILE)

@@ -13,6 +13,15 @@ impl ApplicationServices for StubApplicationServices {
         Err(AppError::NotImplemented { command: "init" })
     }
 
+    fn run(
+        &self,
+        _ctx: &CommandContext,
+        _backend: drifti_observer::BackendSelection,
+        _command: &[String],
+    ) -> Result<ProcessOutcome, AppError> {
+        Err(AppError::NotImplemented { command: "run" })
+    }
+
     fn observe(
         &self,
         _ctx: &CommandContext,

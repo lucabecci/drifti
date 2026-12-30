@@ -77,6 +77,50 @@ fn parse_generate_with_write_flag() {
 }
 
 #[test]
+fn parse_run_trailing_command_and_backend() {
+    let default_run =
+        DriftiCli::try_parse_from(["drifti", "run", "--", "echo", "hello world", "café"])
+            .expect("parse run");
+    assert!(matches!(
+        default_run.command,
+        Commands::Run {
+            backend: drifti_cli::cli::BackendArg::Auto,
+            ref command
+        } if command == &["echo", "hello world", "café"]
+    ));
+
+    let portable_run = DriftiCli::try_parse_from([
+        "drifti",
+        "run",
+        "--backend",
+        "portable",
+        "--",
+        "cargo",
+        "test",
+    ])
+    .expect("parse run portable");
+    assert!(matches!(
+        portable_run.command,
+        Commands::Run {
+            backend: drifti_cli::cli::BackendArg::Portable,
+            ref command
+        } if command == &["cargo", "test"]
+    ));
+}
+
+#[test]
+fn run_without_separator_fails_before_stub() {
+    let code = run_with_services(&StubApplicationServices, ["drifti", "run", "echo", "hello"]);
+    assert_eq!(code, i32::from(EXIT_USAGE));
+}
+
+#[test]
+fn run_empty_after_separator_fails_before_stub() {
+    let code = run_with_services(&StubApplicationServices, ["drifti", "run", "--"]);
+    assert_eq!(code, i32::from(EXIT_USAGE));
+}
+
+#[test]
 fn parse_observe_trailing_command() {
     let cli = DriftiCli::try_parse_from(["drifti", "observe", "--", "echo", "hello"])
         .expect("parse observe");
@@ -164,7 +208,7 @@ fn subcommand_help_smoke() {
 fn subcommand_help_lists_examples() {
     let root = DriftiCli::command();
     for name in [
-        "init", "observe", "learn", "generate", "verify", "diff", "doctor",
+        "init", "run", "observe", "learn", "generate", "verify", "diff", "doctor",
     ] {
         let sub = root
             .find_subcommand(name)
