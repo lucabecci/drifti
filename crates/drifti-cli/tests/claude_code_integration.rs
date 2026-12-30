@@ -13,7 +13,7 @@ use std::process::{Command, Stdio};
 use drifti_cli::integrations::claude_code::{
     check_version_output, ingest_hook_payload, plan_setup, plan_uninstall, probe_claude_binary,
     redact_sensitive_text, EventSource, IngestOutcome, IntegrationError, VersionStatus,
-    AGENT_EVENTS_REL_PATH, DRIFTI_HOOK_COMMAND, MAX_HOOK_INPUT_BYTES,
+    AGENT_EVENTS_REL_PATH, CLAUDE_CODE_SPEC, DRIFTI_HOOK_COMMAND, MAX_HOOK_INPUT_BYTES,
 };
 use drifti_cli::EXIT_USAGE;
 
@@ -25,22 +25,22 @@ fn drifti_bin() -> &'static str {
 fn absent_binary_and_incompatible_versions_warn_without_breaking_run() {
     let absent = probe_claude_binary("drifti-definitely-missing-claude-binary-9f8e7d6c");
     assert_eq!(absent, VersionStatus::Absent);
-    assert!(absent.warning().is_some());
+    assert!(absent.warning_for(&CLAUDE_CODE_SPEC).is_some());
 
     let too_old = check_version_output("0.9.4 (Claude Code)");
     assert!(matches!(too_old, VersionStatus::Incompatible { .. }));
     assert!(too_old
-        .warning()
+        .warning_for(&CLAUDE_CODE_SPEC)
         .expect("warning")
         .contains("drifti run -- claude"));
 
     let too_new = check_version_output("3.0.0 (Claude Code)");
     assert!(matches!(too_new, VersionStatus::Incompatible { .. }));
-    assert!(too_new.warning().is_some());
+    assert!(too_new.warning_for(&CLAUDE_CODE_SPEC).is_some());
 
     let unparseable = check_version_output("claude unknown build");
     assert!(matches!(unparseable, VersionStatus::Unparseable { .. }));
-    assert!(unparseable.warning().is_some());
+    assert!(unparseable.warning_for(&CLAUDE_CODE_SPEC).is_some());
 
     let supported_v1 = check_version_output("1.0.48 (Claude Code)");
     assert_eq!(
@@ -49,7 +49,7 @@ fn absent_binary_and_incompatible_versions_warn_without_breaking_run() {
             version: "1.0.48".to_owned()
         }
     );
-    assert!(supported_v1.warning().is_none());
+    assert!(supported_v1.warning_for(&CLAUDE_CODE_SPEC).is_none());
 
     let supported_v2 = check_version_output("2.1.3");
     assert_eq!(
@@ -58,7 +58,7 @@ fn absent_binary_and_incompatible_versions_warn_without_breaking_run() {
             version: "2.1.3".to_owned()
         }
     );
-    assert!(supported_v2.warning().is_none());
+    assert!(supported_v2.warning_for(&CLAUDE_CODE_SPEC).is_none());
 
     // CLI status surfaces the warning cleanly when binary is absent.
     let dir = tempfile::tempdir().expect("tempdir");

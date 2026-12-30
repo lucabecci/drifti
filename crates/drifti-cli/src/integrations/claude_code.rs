@@ -42,14 +42,6 @@ pub const CLAUDE_CODE_SPEC: AgentIntegrationSpec = AgentIntegrationSpec {
     agent_events_rel_path: AGENT_EVENTS_REL_PATH,
 };
 
-impl VersionStatus {
-    /// Visible warning for Claude Code compatibility.
-    #[must_use]
-    pub fn warning(&self) -> Option<String> {
-        self.warning_for(&CLAUDE_CODE_SPEC)
-    }
-}
-
 #[must_use]
 pub fn probe_claude_binary(binary: &str) -> VersionStatus {
     probe_binary(&CLAUDE_CODE_SPEC, binary)

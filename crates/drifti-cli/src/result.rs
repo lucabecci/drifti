@@ -55,8 +55,8 @@ pub enum CommandResult {
     Init(InitResult),
     Run(RunResult),
     Doctor(DoctorResult),
-    ClaudeCode(ClaudeCodeResult),
-    Codex(ClaudeCodeResult),
+    ClaudeCode(AgentIntegrationResult),
+    Codex(AgentIntegrationResult),
     Observe(ObserveResult),
     Verify(VerifyResult),
     Learn(LearnResult),
@@ -261,14 +261,15 @@ pub struct DiffResult {
     pub findings: Vec<DriftFindingView>,
 }
 
-/// Structured output for `drifti claude-code <status|setup|uninstall|hook-ingest>`.
+/// Structured output for opt-in agent integrations
+/// (`drifti <claude-code|codex> <status|setup|uninstall|hook-ingest>`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ClaudeCodeResult {
+pub struct AgentIntegrationResult {
     pub status: ResultStatus,
     pub action: String,
     pub pinned_version_range: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub version_status: Option<crate::integrations::claude_code::VersionStatus>,
+    pub version_status: Option<crate::integrations::hooks::VersionStatus>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -280,5 +281,5 @@ pub struct ClaudeCodeResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preview_json: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub ingested: Option<crate::integrations::claude_code::IngestOutcome>,
+    pub ingested: Option<crate::integrations::hooks::IngestOutcome>,
 }

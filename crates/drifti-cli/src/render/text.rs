@@ -5,7 +5,7 @@ use std::io::{self, Write};
 
 use crate::output::OutputConfig;
 use crate::result::{
-    ClaudeCodeResult, CommandResult, DiffResult, DoctorResult, GenerateResult, InitResult,
+    AgentIntegrationResult, CommandResult, DiffResult, DoctorResult, GenerateResult, InitResult,
     LearnResult, ObserveResult, RunExitStatus, RunResult, VerifyResult,
 };
 
@@ -253,7 +253,7 @@ fn render_diff(result: &DiffResult, stdout: &mut impl Write) -> io::Result<()> {
 
 fn render_agent_integration(
     integration: &str,
-    result: &ClaudeCodeResult,
+    result: &AgentIntegrationResult,
     stdout: &mut impl Write,
 ) -> io::Result<()> {
     writeln!(
@@ -289,13 +289,9 @@ fn render_agent_integration(
     }
     if let Some(ingested) = &result.ingested {
         let (event, outcome_label) = match ingested {
-            crate::integrations::claude_code::IngestOutcome::Recorded { event } => {
-                (event, "recorded")
-            }
-            crate::integrations::claude_code::IngestOutcome::Duplicate { event } => {
-                (event, "duplicate")
-            }
-            crate::integrations::claude_code::IngestOutcome::CapacityReached { event } => {
+            crate::integrations::hooks::IngestOutcome::Recorded { event } => (event, "recorded"),
+            crate::integrations::hooks::IngestOutcome::Duplicate { event } => (event, "duplicate"),
+            crate::integrations::hooks::IngestOutcome::CapacityReached { event } => {
                 (event, "capacity_reached")
             }
         };
