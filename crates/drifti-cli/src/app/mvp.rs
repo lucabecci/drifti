@@ -34,9 +34,9 @@ use super::preflight::{ensure_observer_preflight, ObservationRunOptions};
 use super::store_learning::learning_input_from_store;
 use super::{AppError, ApplicationServices, CommandContext, ProcessOutcome};
 use crate::result::{
-    ClaudeCodeResult, CommandResult, DiffResult, DoctorResult, DriftFindingView, GenerateResult,
-    InitResult, LearnResult, ProfileCapabilityView, ResultStatus, RunEvidenceSummary,
-    RunExitStatus, RunResult,
+    AgentIntegrationResult, CommandResult, DiffResult, DoctorResult, DriftFindingView,
+    GenerateResult, InitResult, LearnResult, ProfileCapabilityView, ResultStatus,
+    RunEvidenceSummary, RunExitStatus, RunResult,
 };
 
 const CONTRACT_FILE: &str = "drifti.yaml";
@@ -297,7 +297,7 @@ fn run_integration_status(
     ctx: &CommandContext,
     binary: &str,
     settings_path: Option<&Path>,
-) -> Result<ClaudeCodeResult, AppError> {
+) -> Result<AgentIntegrationResult, AppError> {
     use crate::integrations::hooks::{plan_setup_for, probe_binary, resolve_settings_path_for};
 
     let version_status = probe_binary(spec, binary);
@@ -305,7 +305,7 @@ fn run_integration_status(
     let target = resolve_settings_path_for(spec, &ctx.cwd, settings_path);
     let existing = read_optional_file(&ctx.cwd, &target)?;
     let plan = plan_setup_for(spec, existing.as_deref()).map_err(integration_error)?;
-    Ok(ClaudeCodeResult {
+    Ok(AgentIntegrationResult {
         status: if version_status.is_supported() {
             ResultStatus::Ok
         } else {
@@ -331,7 +331,7 @@ fn run_integration_setup(
     yes: bool,
     binary: &str,
     settings_path: Option<&Path>,
-) -> Result<ClaudeCodeResult, AppError> {
+) -> Result<AgentIntegrationResult, AppError> {
     use crate::integrations::hooks::{
         apply_plan_within, plan_setup_for, probe_binary, resolve_settings_path_for,
     };
@@ -343,7 +343,7 @@ fn run_integration_setup(
     let plan = plan_setup_for(spec, existing.as_deref()).map_err(integration_error)?;
     let wrote_config =
         apply_plan_within(Some(&ctx.cwd), &target, &plan, yes).map_err(integration_error)?;
-    Ok(ClaudeCodeResult {
+    Ok(AgentIntegrationResult {
         status: ResultStatus::Ok,
         action: "setup".to_owned(),
         pinned_version_range: spec.pinned_version_range.to_owned(),
@@ -364,7 +364,7 @@ fn run_integration_uninstall(
     ctx: &CommandContext,
     yes: bool,
     settings_path: Option<&Path>,
-) -> Result<ClaudeCodeResult, AppError> {
+) -> Result<AgentIntegrationResult, AppError> {
     use crate::integrations::hooks::{
         apply_plan_within, plan_uninstall_for, resolve_settings_path_for,
     };
@@ -374,7 +374,7 @@ fn run_integration_uninstall(
     let plan = plan_uninstall_for(spec, existing.as_deref()).map_err(integration_error)?;
     let wrote_config =
         apply_plan_within(Some(&ctx.cwd), &target, &plan, yes).map_err(integration_error)?;
-    Ok(ClaudeCodeResult {
+    Ok(AgentIntegrationResult {
         status: ResultStatus::Ok,
         action: "uninstall".to_owned(),
         pinned_version_range: spec.pinned_version_range.to_owned(),
@@ -393,7 +393,7 @@ fn run_integration_uninstall(
 fn run_integration_hook_ingest(
     spec: &crate::integrations::hooks::AgentIntegrationSpec,
     ctx: &CommandContext,
-) -> Result<ClaudeCodeResult, AppError> {
+) -> Result<AgentIntegrationResult, AppError> {
     use crate::integrations::hooks::{
         ingest_hook_payload_for, IngestOutcome, MAX_HOOK_INPUT_BYTES,
     };
@@ -407,7 +407,7 @@ fn run_integration_hook_ingest(
             message: format!("read hook stdin: {error}"),
         })?;
     let outcome = ingest_hook_payload_for(spec, &ctx.cwd, &buf).map_err(integration_error)?;
-    Ok(ClaudeCodeResult {
+    Ok(AgentIntegrationResult {
         status: ResultStatus::Ok,
         action: "hook-ingest".to_owned(),
         pinned_version_range: spec.pinned_version_range.to_owned(),
