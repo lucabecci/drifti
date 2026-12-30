@@ -85,6 +85,7 @@ fn parse_run_trailing_command_and_backend() {
         default_run.command,
         Commands::Run {
             backend: drifti_cli::cli::BackendArg::Auto,
+            report_html: None,
             ref command
         } if command == &["echo", "hello world", "café"]
     ));
@@ -94,6 +95,8 @@ fn parse_run_trailing_command_and_backend() {
         "run",
         "--backend",
         "portable",
+        "--report-html",
+        "out/report.html",
         "--",
         "cargo",
         "test",
@@ -103,8 +106,9 @@ fn parse_run_trailing_command_and_backend() {
         portable_run.command,
         Commands::Run {
             backend: drifti_cli::cli::BackendArg::Portable,
+            report_html: Some(ref path),
             ref command
-        } if command == &["cargo", "test"]
+        } if path == std::path::Path::new("out/report.html") && command == &["cargo", "test"]
     ));
 }
 

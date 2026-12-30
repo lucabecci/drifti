@@ -3,6 +3,8 @@
 
 //! Clap command tree for the MVP CLI (SPEC-009).
 
+use std::path::PathBuf;
+
 use clap::{Parser, Subcommand, ValueEnum};
 use drifti_observer::BackendSelection;
 
@@ -70,7 +72,7 @@ pub enum Commands {
     /// Run a command with inherited terminal streams and print an observation report.
     #[command(
         about = "Run a command with inherited terminal streams and print an observation report.",
-        after_help = "Example:\n  drifti run -- ./examples/local-demo/demo.sh\n  drifti run --backend portable -- git status",
+        after_help = "Example:\n  drifti run -- ./examples/local-demo/demo.sh\n  drifti run --backend portable -- git status\n  drifti run --report-html ./drifti-report.html -- git status",
         trailing_var_arg = true,
         allow_hyphen_values = true
     )]
@@ -78,6 +80,10 @@ pub enum Commands {
         /// Observation backend to use (auto, portable, or linux).
         #[arg(long, value_enum, default_value_t = BackendArg::Auto)]
         backend: BackendArg,
+
+        /// Export a self-contained offline HTML report to this path (refuses to overwrite existing files).
+        #[arg(long, value_name = "PATH")]
+        report_html: Option<PathBuf>,
 
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         command: Vec<String>,

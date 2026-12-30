@@ -6,7 +6,7 @@
 use std::io::{self, Write};
 use std::path::PathBuf;
 
-use crate::app::{AppError, ApplicationServices, CliError, CommandContext};
+use crate::app::{AppError, ApplicationServices, CliError, CommandContext, RunOptions};
 use crate::cli::{Commands, DriftiCli};
 use crate::exit::{
     map_command_outcome, CommandExitInput, EXIT_INTERNAL, EXIT_INVALID_CONTRACT, EXIT_USAGE,
@@ -54,7 +54,11 @@ pub fn dispatch<S: ApplicationServices>(
     let mut stdout = io::stdout();
     let outcome = match cli.command {
         Commands::Init => services.init(&ctx).map(|result| (result, None)),
-        Commands::Run { backend, .. } => {
+        Commands::Run {
+            backend,
+            report_html,
+            ..
+        } => {
             let command = match validate_wrapped_command(raw_args, "run") {
                 Ok(command) => command,
                 Err(error) => {
@@ -62,8 +66,12 @@ pub fn dispatch<S: ApplicationServices>(
                     return EXIT_USAGE;
                 }
             };
+            let options = RunOptions {
+                backend: backend.into(),
+                report_html,
+            };
             services
-                .run(&ctx, backend.into(), &command)
+                .run(&ctx, options, &command)
                 .map(|outcome| (outcome.result, Some(u16::from(outcome.process_exit))))
         }
         Commands::Observe { .. } => {
