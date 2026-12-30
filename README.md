@@ -123,6 +123,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Unless you explicitly state otherwise, a
 
 ## Community
 
+- [Claude Code integration](docs/integrations/claude-code.md)
 - [Code of Conduct](CODE_OF_CONDUCT.md)
 - [Security policy](SECURITY.md)
 - [Changelog](CHANGELOG.md)
