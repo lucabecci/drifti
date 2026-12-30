@@ -19,7 +19,8 @@ pub fn render(
         CommandResult::Init(body) => render_init(body, stdout),
         CommandResult::Run(body) => render_run(body, stdout),
         CommandResult::Doctor(body) => render_doctor(body, output, stdout),
-        CommandResult::ClaudeCode(body) => render_claude_code(body, stdout),
+        CommandResult::ClaudeCode(body) => render_agent_integration("claude_code", body, stdout),
+        CommandResult::Codex(body) => render_agent_integration("codex", body, stdout),
         CommandResult::Observe(body) => render_observe(body, stdout),
         CommandResult::Verify(body) => render_verify(body, stdout),
         CommandResult::Learn(body) => render_learn(body, output, stdout),
@@ -250,10 +251,14 @@ fn render_diff(result: &DiffResult, stdout: &mut impl Write) -> io::Result<()> {
     Ok(())
 }
 
-fn render_claude_code(result: &ClaudeCodeResult, stdout: &mut impl Write) -> io::Result<()> {
+fn render_agent_integration(
+    integration: &str,
+    result: &ClaudeCodeResult,
+    stdout: &mut impl Write,
+) -> io::Result<()> {
     writeln!(
         stdout,
-        "integration: claude_code\naction: {}\nstatus: {}\npinned version: {}",
+        "integration: {integration}\naction: {}\nstatus: {}\npinned version: {}",
         result.action,
         result.status.as_str(),
         result.pinned_version_range

@@ -56,6 +56,7 @@ pub enum CommandResult {
     Run(RunResult),
     Doctor(DoctorResult),
     ClaudeCode(ClaudeCodeResult),
+    Codex(ClaudeCodeResult),
     Observe(ObserveResult),
     Verify(VerifyResult),
     Learn(LearnResult),
@@ -81,6 +82,7 @@ impl CommandResult {
             Self::Diff(result) => status_to_exit(result.status),
             Self::Doctor(_) => CommandExitClass::Success,
             Self::ClaudeCode(_) => CommandExitClass::Success,
+            Self::Codex(_) => CommandExitClass::Success,
             Self::Generate(result) => match result.status {
                 ResultStatus::Ok => CommandExitClass::Success,
                 ResultStatus::InvalidContract => CommandExitClass::InvalidContract,

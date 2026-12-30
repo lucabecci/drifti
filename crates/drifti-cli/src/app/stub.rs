@@ -73,4 +73,12 @@ impl ApplicationServices for StubApplicationServices {
             command: "claude-code",
         })
     }
+
+    fn codex(
+        &self,
+        _ctx: &CommandContext,
+        _action: crate::cli::CodexAction,
+    ) -> Result<crate::result::CommandResult, AppError> {
+        Err(AppError::NotImplemented { command: "codex" })
+    }
 }

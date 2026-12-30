@@ -217,6 +217,7 @@ fn subcommand_help_lists_examples() {
         "diff",
         "doctor",
         "claude-code",
+        "codex",
     ] {
         let sub = root
             .find_subcommand(name)

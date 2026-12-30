@@ -153,6 +153,54 @@ pub enum Commands {
         #[command(subcommand)]
         action: ClaudeCodeAction,
     },
+
+    /// Manage opt-in Codex CLI hook integration.
+    #[command(
+        name = "codex",
+        about = "Manage opt-in Codex CLI hook integration (preview before writing).",
+        after_help = "Example:\n  drifti codex status\n  drifti codex setup\n  drifti codex setup --yes\n  drifti codex uninstall --yes"
+    )]
+    Codex {
+        #[command(subcommand)]
+        action: CodexAction,
+    },
+}
+
+/// Subcommands for `drifti codex`.
+#[derive(Subcommand, Debug, Clone, PartialEq, Eq)]
+pub enum CodexAction {
+    /// Check Codex CLI version compatibility and hook installation status.
+    Status {
+        /// Path or name of the Codex binary to probe.
+        #[arg(long, default_value = "codex")]
+        binary: String,
+        /// Override path to the Codex hooks JSON file.
+        #[arg(long)]
+        settings_path: Option<std::path::PathBuf>,
+    },
+    /// Preview or apply opt-in Codex hooks (`--yes` required to write).
+    Setup {
+        /// Confirm consent to write the previewed hook configuration.
+        #[arg(long)]
+        yes: bool,
+        /// Path or name of the Codex binary to probe.
+        #[arg(long, default_value = "codex")]
+        binary: String,
+        /// Override path to the Codex hooks JSON file.
+        #[arg(long)]
+        settings_path: Option<std::path::PathBuf>,
+    },
+    /// Preview or remove only Drifti-owned Codex hook entries (`--yes` required to write).
+    Uninstall {
+        /// Confirm consent to remove Drifti-owned hook entries.
+        #[arg(long)]
+        yes: bool,
+        /// Override path to the Codex hooks JSON file.
+        #[arg(long)]
+        settings_path: Option<std::path::PathBuf>,
+    },
+    /// Ingest one sanitized Codex hook event from stdin (called by Codex hooks).
+    HookIngest,
 }
 
 /// Subcommands for `drifti claude-code`.

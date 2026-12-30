@@ -241,121 +241,191 @@ impl ApplicationServices for MvpApplicationServices {
         action: crate::cli::ClaudeCodeAction,
     ) -> Result<CommandResult, AppError> {
         use crate::cli::ClaudeCodeAction;
-        use crate::integrations::claude_code::{
-            apply_plan, ingest_hook_payload, plan_setup, plan_uninstall, probe_claude_binary,
-            resolve_settings_path, MAX_HOOK_INPUT_BYTES, PINNED_VERSION_RANGE,
-        };
-
-        match action {
+        use crate::integrations::claude_code::CLAUDE_CODE_SPEC;
+        let result = match action {
             ClaudeCodeAction::Status {
                 binary,
                 settings_path,
-            } => {
-                let version_status = probe_claude_binary(&binary);
-                let warning = version_status.warning();
-                let target = resolve_settings_path(&ctx.cwd, settings_path.as_deref());
-                let existing = read_optional_file(&target)?;
-                let plan = plan_setup(existing.as_deref()).map_err(integration_error)?;
-                Ok(CommandResult::ClaudeCode(ClaudeCodeResult {
-                    status: if version_status.is_supported() {
-                        ResultStatus::Ok
-                    } else {
-                        ResultStatus::NotReady
-                    },
-                    action: "status".to_owned(),
-                    pinned_version_range: PINNED_VERSION_RANGE.to_owned(),
-                    version_status: Some(version_status),
-                    warning,
-                    settings_path: Some(target.display().to_string()),
-                    consent_required: false,
-                    wrote_config: false,
-                    changed: plan.changed,
-                    preserved_hook_count: plan.preserved_hook_count,
-                    preview_json: None,
-                    ingested: None,
-                }))
-            }
+            } => run_integration_status(&CLAUDE_CODE_SPEC, ctx, &binary, settings_path.as_deref())?,
             ClaudeCodeAction::Setup {
                 yes,
                 binary,
                 settings_path,
-            } => {
-                let version_status = probe_claude_binary(&binary);
-                let warning = version_status.warning();
-                let target = resolve_settings_path(&ctx.cwd, settings_path.as_deref());
-                let existing = read_optional_file(&target)?;
-                let plan = plan_setup(existing.as_deref()).map_err(integration_error)?;
-                let wrote_config = apply_plan(&target, &plan, yes).map_err(integration_error)?;
-                Ok(CommandResult::ClaudeCode(ClaudeCodeResult {
-                    status: ResultStatus::Ok,
-                    action: "setup".to_owned(),
-                    pinned_version_range: PINNED_VERSION_RANGE.to_owned(),
-                    version_status: Some(version_status),
-                    warning,
-                    settings_path: Some(target.display().to_string()),
-                    consent_required: !yes && plan.changed,
-                    wrote_config,
-                    changed: plan.changed,
-                    preserved_hook_count: plan.preserved_hook_count,
-                    preview_json: Some(plan.preview_json),
-                    ingested: None,
-                }))
-            }
+            } => run_integration_setup(
+                &CLAUDE_CODE_SPEC,
+                ctx,
+                yes,
+                &binary,
+                settings_path.as_deref(),
+            )?,
             ClaudeCodeAction::Uninstall { yes, settings_path } => {
-                let target = resolve_settings_path(&ctx.cwd, settings_path.as_deref());
-                let existing = read_optional_file(&target)?;
-                let plan = plan_uninstall(existing.as_deref()).map_err(integration_error)?;
-                let wrote_config = apply_plan(&target, &plan, yes).map_err(integration_error)?;
-                Ok(CommandResult::ClaudeCode(ClaudeCodeResult {
-                    status: ResultStatus::Ok,
-                    action: "uninstall".to_owned(),
-                    pinned_version_range: PINNED_VERSION_RANGE.to_owned(),
-                    version_status: None,
-                    warning: None,
-                    settings_path: Some(target.display().to_string()),
-                    consent_required: !yes && plan.changed,
-                    wrote_config,
-                    changed: plan.changed,
-                    preserved_hook_count: plan.preserved_hook_count,
-                    preview_json: Some(plan.preview_json),
-                    ingested: None,
-                }))
+                run_integration_uninstall(&CLAUDE_CODE_SPEC, ctx, yes, settings_path.as_deref())?
             }
-            ClaudeCodeAction::HookIngest => {
-                let mut buf = Vec::new();
-                let limit = u64::try_from(MAX_HOOK_INPUT_BYTES + 1).unwrap_or(u64::MAX);
-                std::io::stdin()
-                    .take(limit)
-                    .read_to_end(&mut buf)
-                    .map_err(|error| AppError::Internal {
-                        message: format!("read hook stdin: {error}"),
-                    })?;
-                let outcome = ingest_hook_payload(&ctx.cwd, &buf).map_err(integration_error)?;
-                Ok(CommandResult::ClaudeCode(ClaudeCodeResult {
-                    status: ResultStatus::Ok,
-                    action: "hook-ingest".to_owned(),
-                    pinned_version_range: PINNED_VERSION_RANGE.to_owned(),
-                    version_status: None,
-                    warning: None,
-                    settings_path: None,
-                    consent_required: false,
-                    wrote_config: false,
-                    changed: matches!(
-                        outcome,
-                        crate::integrations::claude_code::IngestOutcome::Recorded { .. }
-                    ),
-                    preserved_hook_count: 0,
-                    preview_json: None,
-                    ingested: Some(outcome),
-                }))
+            ClaudeCodeAction::HookIngest => run_integration_hook_ingest(&CLAUDE_CODE_SPEC, ctx)?,
+        };
+        Ok(CommandResult::ClaudeCode(result))
+    }
+
+    fn codex(
+        &self,
+        ctx: &CommandContext,
+        action: crate::cli::CodexAction,
+    ) -> Result<CommandResult, AppError> {
+        use crate::cli::CodexAction;
+        use crate::integrations::codex::CODEX_SPEC;
+        let result = match action {
+            CodexAction::Status {
+                binary,
+                settings_path,
+            } => run_integration_status(&CODEX_SPEC, ctx, &binary, settings_path.as_deref())?,
+            CodexAction::Setup {
+                yes,
+                binary,
+                settings_path,
+            } => run_integration_setup(&CODEX_SPEC, ctx, yes, &binary, settings_path.as_deref())?,
+            CodexAction::Uninstall { yes, settings_path } => {
+                run_integration_uninstall(&CODEX_SPEC, ctx, yes, settings_path.as_deref())?
             }
-        }
+            CodexAction::HookIngest => run_integration_hook_ingest(&CODEX_SPEC, ctx)?,
+        };
+        Ok(CommandResult::Codex(result))
     }
 }
 
-fn read_optional_file(path: &Path) -> Result<Option<String>, AppError> {
-    use crate::integrations::claude_code::{reject_symlink, MAX_SETTINGS_BYTES};
-    reject_symlink(path).map_err(integration_error)?;
+fn run_integration_status(
+    spec: &crate::integrations::hooks::AgentIntegrationSpec,
+    ctx: &CommandContext,
+    binary: &str,
+    settings_path: Option<&Path>,
+) -> Result<ClaudeCodeResult, AppError> {
+    use crate::integrations::hooks::{plan_setup_for, probe_binary, resolve_settings_path_for};
+
+    let version_status = probe_binary(spec, binary);
+    let warning = version_status.warning_for(spec);
+    let target = resolve_settings_path_for(spec, &ctx.cwd, settings_path);
+    let existing = read_optional_file(&ctx.cwd, &target)?;
+    let plan = plan_setup_for(spec, existing.as_deref()).map_err(integration_error)?;
+    Ok(ClaudeCodeResult {
+        status: if version_status.is_supported() {
+            ResultStatus::Ok
+        } else {
+            ResultStatus::NotReady
+        },
+        action: "status".to_owned(),
+        pinned_version_range: spec.pinned_version_range.to_owned(),
+        version_status: Some(version_status),
+        warning,
+        settings_path: Some(target.display().to_string()),
+        consent_required: false,
+        wrote_config: false,
+        changed: plan.changed,
+        preserved_hook_count: plan.preserved_hook_count,
+        preview_json: None,
+        ingested: None,
+    })
+}
+
+fn run_integration_setup(
+    spec: &crate::integrations::hooks::AgentIntegrationSpec,
+    ctx: &CommandContext,
+    yes: bool,
+    binary: &str,
+    settings_path: Option<&Path>,
+) -> Result<ClaudeCodeResult, AppError> {
+    use crate::integrations::hooks::{
+        apply_plan_within, plan_setup_for, probe_binary, resolve_settings_path_for,
+    };
+
+    let version_status = probe_binary(spec, binary);
+    let warning = version_status.warning_for(spec);
+    let target = resolve_settings_path_for(spec, &ctx.cwd, settings_path);
+    let existing = read_optional_file(&ctx.cwd, &target)?;
+    let plan = plan_setup_for(spec, existing.as_deref()).map_err(integration_error)?;
+    let wrote_config =
+        apply_plan_within(Some(&ctx.cwd), &target, &plan, yes).map_err(integration_error)?;
+    Ok(ClaudeCodeResult {
+        status: ResultStatus::Ok,
+        action: "setup".to_owned(),
+        pinned_version_range: spec.pinned_version_range.to_owned(),
+        version_status: Some(version_status),
+        warning,
+        settings_path: Some(target.display().to_string()),
+        consent_required: !yes && plan.changed,
+        wrote_config,
+        changed: plan.changed,
+        preserved_hook_count: plan.preserved_hook_count,
+        preview_json: Some(plan.preview_json),
+        ingested: None,
+    })
+}
+
+fn run_integration_uninstall(
+    spec: &crate::integrations::hooks::AgentIntegrationSpec,
+    ctx: &CommandContext,
+    yes: bool,
+    settings_path: Option<&Path>,
+) -> Result<ClaudeCodeResult, AppError> {
+    use crate::integrations::hooks::{
+        apply_plan_within, plan_uninstall_for, resolve_settings_path_for,
+    };
+
+    let target = resolve_settings_path_for(spec, &ctx.cwd, settings_path);
+    let existing = read_optional_file(&ctx.cwd, &target)?;
+    let plan = plan_uninstall_for(spec, existing.as_deref()).map_err(integration_error)?;
+    let wrote_config =
+        apply_plan_within(Some(&ctx.cwd), &target, &plan, yes).map_err(integration_error)?;
+    Ok(ClaudeCodeResult {
+        status: ResultStatus::Ok,
+        action: "uninstall".to_owned(),
+        pinned_version_range: spec.pinned_version_range.to_owned(),
+        version_status: None,
+        warning: None,
+        settings_path: Some(target.display().to_string()),
+        consent_required: !yes && plan.changed,
+        wrote_config,
+        changed: plan.changed,
+        preserved_hook_count: plan.preserved_hook_count,
+        preview_json: Some(plan.preview_json),
+        ingested: None,
+    })
+}
+
+fn run_integration_hook_ingest(
+    spec: &crate::integrations::hooks::AgentIntegrationSpec,
+    ctx: &CommandContext,
+) -> Result<ClaudeCodeResult, AppError> {
+    use crate::integrations::hooks::{
+        ingest_hook_payload_for, IngestOutcome, MAX_HOOK_INPUT_BYTES,
+    };
+
+    let mut buf = Vec::new();
+    let limit = u64::try_from(MAX_HOOK_INPUT_BYTES + 1).unwrap_or(u64::MAX);
+    std::io::stdin()
+        .take(limit)
+        .read_to_end(&mut buf)
+        .map_err(|error| AppError::Internal {
+            message: format!("read hook stdin: {error}"),
+        })?;
+    let outcome = ingest_hook_payload_for(spec, &ctx.cwd, &buf).map_err(integration_error)?;
+    Ok(ClaudeCodeResult {
+        status: ResultStatus::Ok,
+        action: "hook-ingest".to_owned(),
+        pinned_version_range: spec.pinned_version_range.to_owned(),
+        version_status: None,
+        warning: None,
+        settings_path: None,
+        consent_required: false,
+        wrote_config: false,
+        changed: matches!(outcome, IngestOutcome::Recorded { .. }),
+        preserved_hook_count: 0,
+        preview_json: None,
+        ingested: Some(outcome),
+    })
+}
+
+fn read_optional_file(base: &Path, path: &Path) -> Result<Option<String>, AppError> {
+    use crate::integrations::hooks::{reject_symlink_within, MAX_SETTINGS_BYTES};
+    reject_symlink_within(Some(base), path).map_err(integration_error)?;
     let file = match fs::File::open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
