@@ -10,13 +10,13 @@ Authored and maintained by Luca Becci.
 
 ## Status
 
-The workspace ships `drifti-core`, `drifti-observer`, `drifti-observer-linux`, `drifti-store`, and the **`drifti` CLI**.
+The workspace ships `drifti-core`, `drifti-observer`, `drifti-observer-linux`, `drifti-observer-portable`, `drifti-store`, and the **`drifti` CLI**.
 
-| Platform | CLI install (`cargo install`) | Native process observation (`observe`, `verify`) |
-|----------|-------------------------------|--------------------------------------------------|
-| **Linux x86_64** | Supported | Supported (`ptrace` + `/proc`) |
-| **macOS arm64** | Supported | Unsupported (`drifti doctor` reports unsupported) |
-| **Windows x86_64** | Supported | Unsupported (`drifti doctor` reports unsupported) |
+| Platform | CLI install (`cargo install`) | `drifti run` (portable workspace deltas) | Native process observation (`observe`, `verify`) |
+|----------|-------------------------------|------------------------------------------|--------------------------------------------------|
+| **Linux x86_64** | Supported | Supported (prefers `linux` tracing, falls back to `portable`) | Supported (`ptrace` + `/proc`) |
+| **macOS arm64** | Supported | Supported (`portable`, `INCOMPLETE` coverage) | Unsupported (`drifti doctor --backend linux` reports unsupported) |
+| **Windows x86_64** | Supported | Supported (`portable`, `INCOMPLETE` coverage) | Unsupported (`drifti doctor --backend linux` reports unsupported) |
 
 ## Install from source
 
@@ -36,7 +36,19 @@ drifti init
 drifti doctor
 ```
 
-Repeated `drifti init` calls initialize `.drifti/` without overwriting an existing `drifti.yaml`. On macOS and Windows, `drifti doctor` explicitly reports that native process observation is unsupported.
+From the repository checkout (or any workspace directory by passing the script's path), run the local credential-free demo:
+
+```sh
+drifti run -- sh ./examples/local-demo/demo.sh
+```
+
+On Windows PowerShell:
+
+```powershell
+drifti run -- pwsh -NoProfile -File .\examples\local-demo\demo.ps1
+```
+
+Repeated `drifti init` calls initialize `.drifti/` without overwriting an existing `drifti.yaml`. `drifti run` inherits interactive terminal streams, stores no transcripts, never auto-writes `drifti.yaml`, and prints a summary report showing the selected backend, coverage, elapsed time, exit status, workspace evidence, and what could not be observed.
 
 ### Prerequisites by platform
 
@@ -49,10 +61,10 @@ Repeated `drifti init` calls initialize `.drifti/` without overwriting an existi
   - Linux kernel with `ptrace` and `/proc` access for `observe` and `verify`. See [docs/linux/README.md](docs/linux/README.md).
 - **macOS arm64**:
   - Xcode Command Line Tools (`xcode-select --install`) for `cc` and the Apple linker.
-  - Native observation is not supported yet; `drifti doctor` reports `Unsupported`.
+  - `drifti run` uses the portable workspace-change backend (`INCOMPLETE` coverage); native observation is not supported yet (`drifti doctor --backend linux` reports `Unsupported`).
 - **Windows x86_64**:
   - Visual Studio Build Tools with the **Desktop development with C++** workload (MSVC C compiler and linker).
-  - Native observation is not supported yet; `drifti doctor` reports `Unsupported`.
+  - `drifti run` uses the portable workspace-change backend (`INCOMPLETE` coverage); native observation is not supported yet (`drifti doctor --backend linux` reports `Unsupported`).
 
 ### Workspace checks
 
@@ -90,6 +102,7 @@ The trust boundary is deterministic. An LLM is never required to use Drifti, and
 | `drifti-core` | Capabilities, policy, contracts, learning, drift |
 | `drifti-observer` | Platform-neutral observation types |
 | `drifti-observer-linux` | Linux ptrace backend |
+| `drifti-observer-portable` | Cross-platform workspace-change backend |
 | `drifti-store` | SQLite execution history |
 | `drifti-cli` | `drifti` command |
 

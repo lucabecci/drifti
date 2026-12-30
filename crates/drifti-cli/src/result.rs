@@ -53,6 +53,7 @@ impl ResultStatus {
 #[serde(tag = "command", rename_all = "snake_case")]
 pub enum CommandResult {
     Init(InitResult),
+    Run(RunResult),
     Doctor(DoctorResult),
     Observe(ObserveResult),
     Verify(VerifyResult),
@@ -74,6 +75,7 @@ impl CommandResult {
     pub fn exit_class(&self) -> CommandExitClass {
         match self {
             Self::Init(result) => status_to_exit(result.status),
+            Self::Run(_) => CommandExitClass::Success,
             Self::Learn(result) => status_to_exit(result.status),
             Self::Diff(result) => status_to_exit(result.status),
             Self::Doctor(_) => CommandExitClass::Success,
@@ -100,6 +102,7 @@ impl CommandResult {
     #[must_use]
     pub fn process_exit(&self) -> Option<u8> {
         match self {
+            Self::Run(result) => result.child_exit,
             Self::Observe(result) => result.child_exit,
             Self::Verify(result) => result.child_exit,
             _ => None,
@@ -114,6 +117,56 @@ pub struct InitResult {
     pub contract_present: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub store_path: Option<String>,
+}
+
+/// How the child process terminated during `drifti run`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunExitStatus {
+    /// Child exited normally with an exit code.
+    Exited,
+    /// Child was interrupted or terminated by a signal without a normal exit code.
+    Interrupted,
+}
+
+impl RunExitStatus {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Exited => "exited",
+            Self::Interrupted => "interrupted",
+        }
+    }
+}
+
+/// Sanitized evidence summary for `drifti run` (no transcripts, raw bytes, or digests).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunEvidenceSummary {
+    pub added: Vec<String>,
+    pub modified: Vec<String>,
+    pub deleted: Vec<String>,
+    pub events_observed: u64,
+    pub skipped_files: usize,
+    pub truncated: bool,
+}
+
+/// Structured terminal/JSON report for `drifti run`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunResult {
+    pub status: ResultStatus,
+    pub requested_backend: String,
+    pub backend: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fallback_reason: Option<String>,
+    pub coverage: String,
+    pub elapsed_ms: u64,
+    pub exit_status: RunExitStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub child_exit: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signal: Option<i32>,
+    pub evidence: RunEvidenceSummary,
+    pub not_observed: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

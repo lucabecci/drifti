@@ -35,7 +35,7 @@ impl From<BackendArg> for BackendSelection {
     name = "drifti",
     about = "Capability contracts for AI agents.",
     version,
-    after_help = "Examples:\n  drifti init\n  drifti observe -- cargo build\n  drifti verify -- ./scripts/check.sh"
+    after_help = "Examples:\n  drifti init\n  drifti doctor\n  drifti run -- ./scripts/demo.sh\n  drifti observe -- cargo build\n  drifti verify -- ./scripts/check.sh"
 )]
 pub struct DriftiCli {
     /// Output format for structured results.
@@ -66,6 +66,22 @@ pub enum Commands {
         after_help = "Example:\n  drifti init"
     )]
     Init,
+
+    /// Run a command with inherited terminal streams and print an observation report.
+    #[command(
+        about = "Run a command with inherited terminal streams and print an observation report.",
+        after_help = "Example:\n  drifti run -- ./examples/local-demo/demo.sh\n  drifti run --backend portable -- git status",
+        trailing_var_arg = true,
+        allow_hyphen_values = true
+    )]
+    Run {
+        /// Observation backend to use (auto, portable, or linux).
+        #[arg(long, value_enum, default_value_t = BackendArg::Auto)]
+        backend: BackendArg,
+
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        command: Vec<String>,
+    },
 
     /// Run a command under observation and record evidence locally.
     #[command(

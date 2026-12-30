@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::Instant;
 
 use drifti_observer::{
@@ -44,6 +44,8 @@ pub struct PortableRunReport {
     pub execution_id: ExecutionId,
     pub coverage: ExecutionCoverage,
     pub exit_code: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signal: Option<i32>,
     pub delta: WorkspaceDelta,
     pub skipped: Vec<SkippedEntry>,
     pub skipped_counts: BTreeMap<SkipReason, usize>,
@@ -133,6 +135,9 @@ impl PortableObserver {
         let mut child = match Command::new(command.program())
             .args(command.args())
             .current_dir(&canonical_root)
+            .stdin(Stdio::inherit())
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::inherit())
             .spawn()
         {
             Ok(child) => child,
@@ -204,6 +209,7 @@ impl PortableObserver {
 
         let coverage = portable_coverage();
         let exit_code = status.code();
+        let signal = exit_signal(&status);
         let truncated = !truncations.is_empty();
 
         let mut limitations = vec![
@@ -220,6 +226,7 @@ impl PortableObserver {
             execution_id: self.execution_id,
             coverage,
             exit_code,
+            signal,
             delta,
             skipped,
             skipped_counts,
@@ -256,4 +263,17 @@ pub fn portable_coverage() -> ExecutionCoverage {
         [CapabilityDomain::Process, CapabilityDomain::Network],
     )
     .expect("INCOMPLETE with unsupported domains is always valid")
+}
+
+fn exit_signal(status: &std::process::ExitStatus) -> Option<i32> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        status.signal()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = status;
+        None
+    }
 }

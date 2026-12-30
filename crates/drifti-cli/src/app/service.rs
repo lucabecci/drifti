@@ -25,6 +25,12 @@ pub struct ProcessOutcome {
 
 pub trait ApplicationServices {
     fn init(&self, ctx: &CommandContext) -> Result<CommandResult, AppError>;
+    fn run(
+        &self,
+        ctx: &CommandContext,
+        backend: BackendSelection,
+        command: &[String],
+    ) -> Result<ProcessOutcome, AppError>;
     fn observe(&self, ctx: &CommandContext, command: &[String])
         -> Result<ProcessOutcome, AppError>;
     fn learn(&self, ctx: &CommandContext) -> Result<CommandResult, AppError>;

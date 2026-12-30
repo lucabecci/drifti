@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 mod json;
-mod text;
+pub(crate) mod text;
 
 use std::io::{self, IsTerminal, Write};
 

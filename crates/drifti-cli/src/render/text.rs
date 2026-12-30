@@ -6,7 +6,7 @@ use std::io::{self, Write};
 use crate::output::OutputConfig;
 use crate::result::{
     CommandResult, DiffResult, DoctorResult, GenerateResult, InitResult, LearnResult,
-    ObserveResult, VerifyResult,
+    ObserveResult, RunExitStatus, RunResult, VerifyResult,
 };
 
 pub fn render(
@@ -17,6 +17,7 @@ pub fn render(
 ) -> io::Result<()> {
     match result {
         CommandResult::Init(body) => render_init(body, stdout),
+        CommandResult::Run(body) => render_run(body, stdout),
         CommandResult::Doctor(body) => render_doctor(body, output, stdout),
         CommandResult::Observe(body) => render_observe(body, stdout),
         CommandResult::Verify(body) => render_verify(body, stdout),
@@ -36,6 +37,75 @@ fn render_init(result: &InitResult, stdout: &mut impl Write) -> io::Result<()> {
         result.state_dir,
         result.contract_present
     )
+}
+
+fn render_run(result: &RunResult, stdout: &mut impl Write) -> io::Result<()> {
+    writeln!(
+        stdout,
+        "backend: {} (requested: {})",
+        result.backend, result.requested_backend
+    )?;
+    if let Some(reason) = &result.fallback_reason {
+        writeln!(stdout, "fallback: {reason}")?;
+    }
+    writeln!(stdout, "coverage: {}", result.coverage)?;
+    writeln!(stdout, "elapsed: {} ms", result.elapsed_ms)?;
+    match result.exit_status {
+        RunExitStatus::Exited => {
+            if let Some(code) = result.child_exit {
+                writeln!(stdout, "exit status: exited (code {code})")?;
+            } else {
+                writeln!(stdout, "exit status: exited")?;
+            }
+        }
+        RunExitStatus::Interrupted => {
+            if let Some(sig) = result.signal {
+                writeln!(stdout, "exit status: interrupted (signal {sig})")?;
+            } else {
+                writeln!(stdout, "exit status: interrupted")?;
+            }
+        }
+    }
+
+    let delta_total = result.evidence.added.len()
+        + result.evidence.modified.len()
+        + result.evidence.deleted.len();
+    if result.backend == "portable" {
+        writeln!(
+            stdout,
+            "evidence: {} added, {} modified, {} deleted (skipped: {}, truncated: {})",
+            result.evidence.added.len(),
+            result.evidence.modified.len(),
+            result.evidence.deleted.len(),
+            result.evidence.skipped_files,
+            result.evidence.truncated
+        )?;
+        if delta_total == 0 {
+            writeln!(stdout, "  no workspace file changes")?;
+        } else {
+            for path in &result.evidence.added {
+                writeln!(stdout, "  + {}", sanitize_terminal_text(path))?;
+            }
+            for path in &result.evidence.modified {
+                writeln!(stdout, "  ~ {}", sanitize_terminal_text(path))?;
+            }
+            for path in &result.evidence.deleted {
+                writeln!(stdout, "  - {}", sanitize_terminal_text(path))?;
+            }
+        }
+    } else {
+        writeln!(
+            stdout,
+            "evidence: {} semantic events observed",
+            result.evidence.events_observed
+        )?;
+    }
+
+    writeln!(stdout, "not observed:")?;
+    for item in &result.not_observed {
+        writeln!(stdout, "  - {item}")?;
+    }
+    Ok(())
 }
 
 fn render_doctor(
@@ -177,4 +247,27 @@ fn render_diff(result: &DiffResult, stdout: &mut impl Write) -> io::Result<()> {
         writeln!(stdout, "  {}", finding.kind)?;
     }
     Ok(())
+}
+
+/// Escapes terminal control characters and Unicode BiDi overrides so untrusted
+/// filenames cannot inject escape sequences or forge report lines.
+pub(crate) fn sanitize_terminal_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if ch.is_control() || is_bidi_override(ch) {
+            for escaped in ch.escape_unicode() {
+                out.push(escaped);
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+fn is_bidi_override(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+    )
 }
