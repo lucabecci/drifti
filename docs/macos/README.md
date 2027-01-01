@@ -17,12 +17,14 @@ Drifti’s native macOS lane depends on Apple-granted entitlements and maintaine
 | [signing-prerequisites.md](signing-prerequisites.md) | Maintainers: routes, gates, blockers |
 | [account-holder-entitlement-request.md](account-holder-entitlement-request.md) | Account holder: Apple entitlement request package |
 | [g3-evidence-template.md](g3-evidence-template.md) | Checklist for closing G3 without leaking secrets |
+| [native-feasibility-decision.md](native-feasibility-decision.md) | Decision record (`DEFER`), privilege/gap matrix, and local probe evidence |
 
 ## Scripts
 
 | Script | Role |
 |--------|------|
 | [`../../scripts/macos/inspect-signing-metadata.sh`](../../scripts/macos/inspect-signing-metadata.sh) | Read-only inspection of signed binaries (entitlements, Team ID) |
+| [`../../scripts/macos/run-feasibility-probe.sh`](../../scripts/macos/run-feasibility-probe.sh) | Isolated local Endpoint Security feasibility probe runner |
 
 ## Security
 
