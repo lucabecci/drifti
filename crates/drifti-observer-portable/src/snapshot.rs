@@ -151,6 +151,8 @@ pub enum WorkspaceError {
     CanonicalizeFailed(String),
     /// Workspace path is not a directory.
     NotADirectory,
+    /// Canonical workspace cannot be represented safely as a child working directory.
+    UnsupportedExecutionPath(String),
 }
 
 impl Display for WorkspaceError {
@@ -163,11 +165,24 @@ impl Display for WorkspaceError {
                 )
             }
             Self::NotADirectory => formatter.write_str("workspace root is not a directory"),
+            Self::UnsupportedExecutionPath(detail) => {
+                write!(
+                    formatter,
+                    "workspace path is unsupported for child execution: {detail}"
+                )
+            }
         }
     }
 }
 
 impl Error for WorkspaceError {}
+
+/// Canonical snapshot root paired with a child-compatible execution working directory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkspacePaths {
+    pub canonical_root: PathBuf,
+    pub execution_cwd: PathBuf,
+}
 
 /// Resolves and validates a canonical workspace directory.
 pub fn canonicalize_workspace(root: &Path) -> Result<PathBuf, WorkspaceError> {
@@ -179,6 +194,92 @@ pub fn canonicalize_workspace(root: &Path) -> Result<PathBuf, WorkspaceError> {
         return Err(WorkspaceError::NotADirectory);
     }
     Ok(canonical)
+}
+
+/// Resolves both the canonical snapshot boundary root and the child execution CWD.
+///
+/// On Windows, `fs::canonicalize` produces extended-length verbatim paths
+/// (`\\?\C:\...` or `\\?\UNC\...`). Standard shells such as `cmd.exe` reject
+/// `\\?\` as an unsupported UNC path and fall back to `%SystemRoot%`. When
+/// `canonical_root` is a standard local drive path whose non-verbatim form fits
+/// within `MAX_PATH` (259 UTF-16 code units) and re-canonicalizes to the exact
+/// same `canonical_root`, `execution_cwd` uses that non-verbatim path. UNC and
+/// non-representable long paths fail closed before spawning any child.
+pub fn resolve_workspace_paths(root: &Path) -> Result<WorkspacePaths, WorkspaceError> {
+    let canonical_root = canonicalize_workspace(root)?;
+    let execution_cwd = resolve_execution_cwd(&canonical_root)?;
+    Ok(WorkspacePaths {
+        canonical_root,
+        execution_cwd,
+    })
+}
+
+fn resolve_execution_cwd(canonical_root: &Path) -> Result<PathBuf, WorkspaceError> {
+    #[cfg(not(windows))]
+    {
+        Ok(canonical_root.to_path_buf())
+    }
+    #[cfg(windows)]
+    {
+        let raw = canonical_root.to_str().ok_or_else(|| {
+            WorkspaceError::UnsupportedExecutionPath("workspace path is not valid UTF-8".to_owned())
+        })?;
+        let candidate = windows_execution_cwd_candidate(raw)?;
+        let re_canonical = fs::canonicalize(&candidate).map_err(|error| {
+            WorkspaceError::UnsupportedExecutionPath(format!(
+                "execution directory could not be verified: {error}"
+            ))
+        })?;
+        if re_canonical != canonical_root {
+            return Err(WorkspaceError::UnsupportedExecutionPath(
+                "execution directory did not resolve to the canonical workspace root".to_owned(),
+            ));
+        }
+        Ok(candidate)
+    }
+}
+
+/// Validates a canonical Windows path string and extracts a non-verbatim
+/// local drive path (`<drive>:\...`) suitable for `CreateProcess` / `cmd.exe`.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn windows_execution_cwd_candidate(raw: &str) -> Result<PathBuf, WorkspaceError> {
+    const MAX_WIN_CWD_UTF16: usize = 259;
+
+    if raw.starts_with(r"\\?\UNC\") || raw.starts_with(r"\\?\unc\") {
+        return Err(WorkspaceError::UnsupportedExecutionPath(
+            "UNC network paths are unsupported as child working directories".to_owned(),
+        ));
+    }
+
+    let candidate_str = if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        rest
+    } else if raw.starts_with(r"\\") {
+        return Err(WorkspaceError::UnsupportedExecutionPath(
+            "UNC network paths are unsupported as child working directories".to_owned(),
+        ));
+    } else {
+        raw
+    };
+
+    let bytes = candidate_str.as_bytes();
+    let is_drive_path = bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'\\' || bytes[2] == b'/');
+    if !is_drive_path {
+        return Err(WorkspaceError::UnsupportedExecutionPath(
+            "workspace path is not a local drive directory".to_owned(),
+        ));
+    }
+
+    if candidate_str.encode_utf16().count() > MAX_WIN_CWD_UTF16 {
+        return Err(WorkspaceError::UnsupportedExecutionPath(
+            "workspace path exceeds Windows MAX_PATH (259 UTF-16 units) for child working directory"
+                .to_owned(),
+        ));
+    }
+
+    Ok(PathBuf::from(candidate_str))
 }
 
 /// Private transient file fingerprint kept strictly in memory.
@@ -602,5 +703,36 @@ fn same_file_identity(lstat_meta: &Metadata, open_meta: &Metadata) -> bool {
     {
         let _ = (lstat_meta, open_meta);
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{windows_execution_cwd_candidate, WorkspaceError};
+
+    #[test]
+    fn windows_cwd_candidate_accepts_verbatim_local_drive_and_rejects_unc_and_long_paths() {
+        let normal = windows_execution_cwd_candidate(r"\\?\D:\a\_temp\drifti smoke café")
+            .expect("normal local verbatim drive path");
+        assert_eq!(normal.to_string_lossy(), r"D:\a\_temp\drifti smoke café");
+
+        let unc_verbatim = windows_execution_cwd_candidate(r"\\?\UNC\server\share\dir");
+        assert!(matches!(
+            unc_verbatim,
+            Err(WorkspaceError::UnsupportedExecutionPath(_))
+        ));
+
+        let unc_bare = windows_execution_cwd_candidate(r"\\server\share\dir");
+        assert!(matches!(
+            unc_bare,
+            Err(WorkspaceError::UnsupportedExecutionPath(_))
+        ));
+
+        let long_path = format!(r"\\?\D:\{}", "a".repeat(260));
+        let long_res = windows_execution_cwd_candidate(&long_path);
+        assert!(matches!(
+            long_res,
+            Err(WorkspaceError::UnsupportedExecutionPath(_))
+        ));
     }
 }

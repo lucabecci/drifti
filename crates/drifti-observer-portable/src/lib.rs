@@ -26,10 +26,10 @@ pub use observer::{
     LIMITATION_EXCLUDED_PATHS, LIMITATION_UNOBSERVED_DOMAINS,
 };
 pub use snapshot::{
-    canonicalize_workspace, SkipReason, SkippedEntry, SnapshotLimits, TruncationReason,
-    WorkspaceDelta, WorkspaceError, DEFAULT_MAX_DEPTH, DEFAULT_MAX_DURATION, DEFAULT_MAX_ENTRIES,
-    DEFAULT_MAX_FILE_BYTES, DEFAULT_MAX_SKIPPED_ENTRIES, DEFAULT_MAX_TOTAL_BYTES,
-    MAX_RELATIVE_PATH_BYTES,
+    canonicalize_workspace, resolve_workspace_paths, SkipReason, SkippedEntry, SnapshotLimits,
+    TruncationReason, WorkspaceDelta, WorkspaceError, WorkspacePaths, DEFAULT_MAX_DEPTH,
+    DEFAULT_MAX_DURATION, DEFAULT_MAX_ENTRIES, DEFAULT_MAX_FILE_BYTES, DEFAULT_MAX_SKIPPED_ENTRIES,
+    DEFAULT_MAX_TOTAL_BYTES, MAX_RELATIVE_PATH_BYTES,
 };
 
 /// `true` when the portable workspace observer crate is compiled in.

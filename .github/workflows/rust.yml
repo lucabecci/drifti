@@ -153,7 +153,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           [System.Environment]::OSVersion.VersionString
           $installRoot = Join-Path $env:RUNNER_TEMP 'drifti-install-root'
-          $smokeDir = Join-Path $env:RUNNER_TEMP 'drifti-smoke-work'
+          $smokeDir = Join-Path $env:RUNNER_TEMP 'drifti smoke café'
           if (Test-Path -LiteralPath $installRoot) { Remove-Item -Recurse -Force -LiteralPath $installRoot }
           if (Test-Path -LiteralPath $smokeDir) { Remove-Item -Recurse -Force -LiteralPath $smokeDir }
           New-Item -ItemType Directory -Force -Path $installRoot | Out-Null
@@ -170,34 +170,40 @@ jobs:
           Push-Location $smokeDir
           try {
             & $bin --help
-            if ($LASTEXITCODE -ne 0) { throw "drifti --help failed with exit code $LASTEXITCODE" }
-            Write-Host "help_exit=$LASTEXITCODE"
+            $helpExit = $LASTEXITCODE
+            if ($helpExit -ne 0) { throw "drifti --help failed with exit code $helpExit" }
+            Write-Host "help_exit=$helpExit"
 
             $sentinel = "# sentinel capability contract`nversion: 1`n"
+            $sentinelBytes = [System.Text.UTF8Encoding]::new($false).GetBytes($sentinel)
             $contractPath = Join-Path $smokeDir 'drifti.yaml'
-            [System.IO.File]::WriteAllText($contractPath, $sentinel, [System.Text.UTF8Encoding]::new($false))
+            [System.IO.File]::WriteAllBytes($contractPath, $sentinelBytes)
 
             & $bin init
-            if ($LASTEXITCODE -ne 0) { throw "drifti init (1) failed with exit code $LASTEXITCODE" }
-            Write-Host "init_1_exit=$LASTEXITCODE"
+            $init1Exit = $LASTEXITCODE
+            if ($init1Exit -ne 0) { throw "drifti init (1) failed with exit code $init1Exit" }
+            Write-Host "init_1_exit=$init1Exit"
 
             & $bin init
-            if ($LASTEXITCODE -ne 0) { throw "drifti init (2) failed with exit code $LASTEXITCODE" }
-            Write-Host "init_2_exit=$LASTEXITCODE"
+            $init2Exit = $LASTEXITCODE
+            if ($init2Exit -ne 0) { throw "drifti init (2) failed with exit code $init2Exit" }
+            Write-Host "init_2_exit=$init2Exit"
 
-            $actual = [System.IO.File]::ReadAllText($contractPath)
-            if ($actual -ne $sentinel) {
+            $actualBytes = [System.IO.File]::ReadAllBytes($contractPath)
+            if (-not [System.Linq.Enumerable]::SequenceEqual($actualBytes, $sentinelBytes)) {
               throw 'Sentinel drifti.yaml was modified by repeated init'
             }
 
             $doctorText = (& $bin doctor | Out-String)
-            if ($LASTEXITCODE -ne 0) { throw "drifti doctor failed with exit code $LASTEXITCODE" }
-            Write-Host "doctor_text_exit=$LASTEXITCODE"
+            $doctorTextExit = $LASTEXITCODE
+            if ($doctorTextExit -ne 0) { throw "drifti doctor failed with exit code $doctorTextExit" }
+            Write-Host "doctor_text_exit=$doctorTextExit"
             Write-Host $doctorText
 
             $doctorJson = (& $bin --format json doctor | Out-String)
-            if ($LASTEXITCODE -ne 0) { throw "drifti --format json doctor failed with exit code $LASTEXITCODE" }
-            Write-Host "doctor_json_exit=$LASTEXITCODE"
+            $doctorJsonExit = $LASTEXITCODE
+            if ($doctorJsonExit -ne 0) { throw "drifti --format json doctor failed with exit code $doctorJsonExit" }
+            Write-Host "doctor_json_exit=$doctorJsonExit"
             Write-Host $doctorJson
 
             if ($doctorText -notmatch 'status: ok') { throw 'Expected status: ok in doctor auto output' }
@@ -213,28 +219,57 @@ jobs:
             if (-not $parsed.fallback_reason) { throw 'Expected fallback_reason in doctor JSON output' }
 
             $doctorLinuxText = (& $bin doctor --backend linux | Out-String)
-            if ($LASTEXITCODE -ne 0) { throw "drifti doctor --backend linux failed with exit code $LASTEXITCODE" }
-            Write-Host "doctor_linux_exit=$LASTEXITCODE"
+            $doctorLinuxExit = $LASTEXITCODE
+            if ($doctorLinuxExit -ne 0) { throw "drifti doctor --backend linux failed with exit code $doctorLinuxExit" }
+            Write-Host "doctor_linux_exit=$doctorLinuxExit"
             Write-Host $doctorLinuxText
             if ($doctorLinuxText -notmatch 'status: not_ready') { throw 'Expected status: not_ready for --backend linux' }
             if ($doctorLinuxText -notmatch 'ready: false') { throw 'Expected ready: false for --backend linux' }
             if ($doctorLinuxText -notmatch 'Unsupported') { throw 'Expected Unsupported finding for --backend linux' }
 
+            # Validate cmd.exe keeps the real workspace CWD (no UNC fallback) and writes relative marker once.
+            $cmdOut = (& $bin run --backend portable -- cmd /C '<nul set /p =win-cmd-ok>cmd_marker.txt' | Out-String)
+            $cmdExit = $LASTEXITCODE
+            if ($cmdExit -ne 0) { throw "drifti run cmd failed with exit code $cmdExit" }
+            Write-Host "cmd_run_exit=$cmdExit"
+            Write-Host $cmdOut
+            if ($cmdOut -notmatch 'coverage: incomplete') { throw 'Expected coverage: incomplete in cmd run output' }
+            if ($cmdOut -notmatch '\+ cmd_marker\.txt') { throw 'Expected + cmd_marker.txt in cmd run output' }
+            $cmdMarkerPath = Join-Path $smokeDir 'cmd_marker.txt'
+            if (-not (Test-Path -LiteralPath $cmdMarkerPath -PathType Leaf)) {
+              throw "Expected cmd_marker.txt inside workspace at $cmdMarkerPath"
+            }
+            if ([System.IO.File]::ReadAllText($cmdMarkerPath) -ne 'win-cmd-ok') {
+              throw 'Unexpected content in cmd_marker.txt'
+            }
+
             $demoScript = Join-Path $env:GITHUB_WORKSPACE 'examples\local-demo\demo.ps1'
             $runOut = (& $bin run --backend portable -- pwsh -NoProfile -File $demoScript 'smoke café.txt' | Out-String)
-            if ($LASTEXITCODE -ne 0) { throw "drifti run failed with exit code $LASTEXITCODE" }
-            Write-Host "run_exit=$LASTEXITCODE"
+            $pwshExit = $LASTEXITCODE
+            if ($pwshExit -ne 0) { throw "drifti run pwsh failed with exit code $pwshExit" }
+            Write-Host "pwsh_run_exit=$pwshExit"
             Write-Host $runOut
-            if ($runOut -notmatch 'coverage: incomplete') { throw 'Expected coverage: incomplete in run output' }
-            if ($runOut -notmatch '\+ smoke café\.txt') { throw 'Expected added Unicode/space file in run output' }
+            if ($runOut -notmatch 'coverage: incomplete') { throw 'Expected coverage: incomplete in pwsh run output' }
+            if ($runOut -notmatch '\+ smoke café\.txt') { throw 'Expected added Unicode/space file in pwsh run output' }
 
             & $bin run --backend portable -- cmd /C 'exit 17' | Out-Null
-            if ($LASTEXITCODE -ne 17) { throw "Expected failing child exit 17, got $LASTEXITCODE" }
-            & $bin run --backend portable -- drifti-missing-command-9f8e7d6c 2>&1 | Out-Null
-            if ($LASTEXITCODE -ne 120) { throw "Expected missing command spawn error 120, got $LASTEXITCODE" }
+            $failExit = $LASTEXITCODE
+            if ($failExit -ne 17) { throw "Expected failing child exit 17, got $failExit" }
 
-            $actualAfterRun = [System.IO.File]::ReadAllText($contractPath)
-            if ($actualAfterRun -ne $sentinel) {
+            # Temporarily allow native stderr without ErrorActionPreference='Stop' aborting before $LASTEXITCODE capture.
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            try {
+              & $bin run --backend portable -- drifti-missing-command-9f8e7d6c 2>$null | Out-Null
+              $missingExit = $LASTEXITCODE
+            } finally {
+              $ErrorActionPreference = $prevEap
+            }
+            if ($missingExit -ne 120) { throw "Expected missing command spawn error 120, got $missingExit" }
+            Write-Host "failing_child_exit=$failExit missing_cmd_exit=$missingExit"
+
+            $actualAfterRunBytes = [System.IO.File]::ReadAllBytes($contractPath)
+            if (-not [System.Linq.Enumerable]::SequenceEqual($actualAfterRunBytes, $sentinelBytes)) {
               throw 'Sentinel drifti.yaml was modified by drifti run'
             }
           } finally {

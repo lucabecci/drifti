@@ -425,3 +425,153 @@ fn inaccessible_paths_are_skipped_and_surfaced_on_windows() {
         |entry| entry.relative_path == "locked.txt" && entry.reason == SkipReason::Inaccessible
     ));
 }
+
+#[test]
+fn child_writes_relative_marker_once_in_unicode_and_spaced_workspace() {
+    let parent = tempfile::tempdir().expect("tempdir");
+    let workspace = parent.path().join("workspace café dir");
+    fs::create_dir_all(&workspace).expect("mkdir workspace");
+
+    let observer =
+        PortableObserver::new(ExecutionId::from_raw(111)).with_workspace_root(&workspace);
+
+    #[cfg(unix)]
+    let command = CommandSpec::try_new(
+        "sh",
+        vec![
+            "-c".to_owned(),
+            "printf 'marker-ok' > relative_marker.txt".to_owned(),
+        ],
+        None,
+    )
+    .expect("cmd");
+    #[cfg(windows)]
+    let command = CommandSpec::try_new(
+        "cmd",
+        vec![
+            "/C".to_owned(),
+            "<nul set /p =marker-ok>relative_marker.txt".to_owned(),
+        ],
+        None,
+    )
+    .expect("cmd");
+
+    let (sink, _cursor) = EventSink::bounded(NonZeroUsize::new(16).expect("cap"));
+    let (_sink, result) = observer.run_with_report(command, sink);
+    let (_exec, report) = result.expect("run");
+
+    assert_eq!(report.exit_code, Some(0));
+    assert_eq!(report.delta.added, vec!["relative_marker.txt"]);
+    let written = fs::read_to_string(workspace.join("relative_marker.txt")).expect("read marker");
+    assert_eq!(written, "marker-ok");
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_extended_root_preserves_child_cwd_and_rejects_unc_and_long_paths() {
+    use drifti_observer::{ObservationFailureReason, ObserverError};
+
+    let parent = tempfile::tempdir().expect("tempdir");
+    let workspace = parent.path().join("win extended café");
+    fs::create_dir_all(&workspace).expect("mkdir");
+    let canonical = fs::canonicalize(&workspace).expect("canonicalize");
+    assert!(canonical.to_string_lossy().starts_with(r"\\?\"));
+
+    // Passing a `\\?\` extended local path directly must still run cmd.exe in `workspace`
+    // (NOT fall back to C:\Windows).
+    let observer =
+        PortableObserver::new(ExecutionId::from_raw(112)).with_workspace_root(&canonical);
+    let command = CommandSpec::try_new(
+        "cmd",
+        vec![
+            "/C".to_owned(),
+            "<nul set /p =ext-ok>extended_marker.txt".to_owned(),
+        ],
+        None,
+    )
+    .expect("cmd");
+    let (sink, _cursor) = EventSink::bounded(NonZeroUsize::new(16).expect("cap"));
+    let (_sink, result) = observer.run_with_report(command, sink);
+    let (_exec, report) = result.expect("extended local run");
+    assert_eq!(report.exit_code, Some(0));
+    assert_eq!(report.delta.added, vec!["extended_marker.txt"]);
+    assert_eq!(
+        fs::read_to_string(workspace.join("extended_marker.txt")).expect("read marker"),
+        "ext-ok"
+    );
+
+    // UNC root fails explicitly before spawning.
+    let unc_observer = PortableObserver::new(ExecutionId::from_raw(113))
+        .with_workspace_root(r"\\127.0.0.1\nonexistent-share-9f8e\dir");
+    let unc_cmd =
+        CommandSpec::try_new("cmd", vec!["/C".to_owned(), "exit 0".to_owned()], None).expect("cmd");
+    let (sink, _cursor) = EventSink::bounded(NonZeroUsize::new(8).expect("cap"));
+    let (_sink, unc_res) = unc_observer.run_with_report(unc_cmd, sink);
+    assert!(matches!(
+        unc_res,
+        Err(ObserverError::ObservationFailed {
+            reason: ObservationFailureReason::Launch
+        })
+    ));
+
+    // Overlong path (> 259 UTF-16 code units) fails explicitly before spawning.
+    let mut deep = workspace.clone();
+    for i in 0..20 {
+        deep.push(format!("long_segment_{i:02}_abcdefghij"));
+    }
+    fs::create_dir_all(&deep).expect("mkdir deep");
+    let long_observer =
+        PortableObserver::new(ExecutionId::from_raw(114)).with_workspace_root(&deep);
+    let long_cmd =
+        CommandSpec::try_new("cmd", vec!["/C".to_owned(), "exit 0".to_owned()], None).expect("cmd");
+    let (sink, _cursor) = EventSink::bounded(NonZeroUsize::new(8).expect("cap"));
+    let (_sink, long_res) = long_observer.run_with_report(long_cmd, sink);
+    assert!(matches!(
+        long_res,
+        Err(ObserverError::ObservationFailed {
+            reason: ObservationFailureReason::Launch
+        })
+    ));
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_junction_escape_is_skipped_and_never_traversed() {
+    let workspace = tempfile::tempdir().expect("workspace");
+    let outside = tempfile::tempdir().expect("outside");
+    fs::write(outside.path().join("outside_secret.txt"), "top-secret").expect("seed outside");
+    let junction = workspace.path().join("escape_junction");
+
+    let mklink = std::process::Command::new("cmd")
+        .args([
+            "/C",
+            "mklink",
+            "/J",
+            &junction.to_string_lossy(),
+            &outside.path().to_string_lossy(),
+        ])
+        .output()
+        .expect("mklink /J");
+    assert!(
+        mklink.status.success(),
+        "mklink /J failed: {}",
+        String::from_utf8_lossy(&mklink.stderr)
+    );
+
+    let observer =
+        PortableObserver::new(ExecutionId::from_raw(115)).with_workspace_root(workspace.path());
+    let command =
+        CommandSpec::try_new("cmd", vec!["/C".to_owned(), "exit 0".to_owned()], None).expect("cmd");
+    let (sink, _cursor) = EventSink::bounded(NonZeroUsize::new(16).expect("cap"));
+    let (_sink, result) = observer.run_with_report(command, sink);
+    let (_exec, report) = result.expect("run");
+
+    assert!(report.delta.is_empty());
+    assert!(report.skipped.iter().any(|entry| {
+        entry.relative_path == "escape_junction" && entry.reason == SkipReason::SymlinkOrJunction
+    }));
+    assert!(!report
+        .skipped
+        .iter()
+        .any(|entry| entry.relative_path.contains("outside_secret.txt")));
+}

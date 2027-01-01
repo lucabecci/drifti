@@ -13,8 +13,7 @@ use std::fs;
 use std::process::Command;
 
 use drifti_cli::report::{
-    export_html_report, render_offline_html, EvidenceSource, ReportExportError, SanitizedRunReport,
-    REPORT_SCHEMA_VERSION,
+    render_offline_html, EvidenceSource, SanitizedRunReport, REPORT_SCHEMA_VERSION,
 };
 use drifti_cli::result::{ResultStatus, RunEvidenceSummary, RunExitStatus, RunResult};
 use drifti_cli::{EXIT_INTERNAL, EXIT_USAGE};
@@ -286,6 +285,8 @@ fn rejects_unwritable_and_directory_destinations() {
 #[test]
 fn rejects_symlink_target_and_symlink_ancestor_during_export() {
     use std::os::unix::fs::symlink;
+
+    use drifti_cli::report::{export_html_report, ReportExportError};
 
     let workspace = tempfile::tempdir().expect("workspace");
     let outside = tempfile::tempdir().expect("outside");
