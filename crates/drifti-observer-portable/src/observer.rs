@@ -22,7 +22,7 @@ use drifti_observer::{
 use serde::{Deserialize, Serialize};
 
 use crate::snapshot::{
-    canonicalize_workspace, capture_snapshot, diff_snapshots, SkipReason, SkippedEntry,
+    capture_snapshot, diff_snapshots, resolve_workspace_paths, SkipReason, SkippedEntry,
     SnapshotLimits, TruncationReason, WorkspaceDelta,
 };
 
@@ -117,8 +117,8 @@ impl PortableObserver {
             },
         };
 
-        let canonical_root = match canonicalize_workspace(&workspace_path) {
-            Ok(root) => root,
+        let workspace_paths = match resolve_workspace_paths(&workspace_path) {
+            Ok(paths) => paths,
             Err(_) => {
                 return (
                     sink,
@@ -130,11 +130,11 @@ impl PortableObserver {
         };
 
         let origin = Instant::now();
-        let before = capture_snapshot(&canonical_root, self.limits);
+        let before = capture_snapshot(&workspace_paths.canonical_root, self.limits);
 
         let mut child = match Command::new(command.program())
             .args(command.args())
-            .current_dir(&canonical_root)
+            .current_dir(&workspace_paths.execution_cwd)
             .stdin(Stdio::inherit())
             .stdout(Stdio::inherit())
             .stderr(Stdio::inherit())
@@ -164,7 +164,7 @@ impl PortableObserver {
             }
         };
 
-        let after = capture_snapshot(&canonical_root, self.limits);
+        let after = capture_snapshot(&workspace_paths.canonical_root, self.limits);
         let (delta, skipped, skipped_counts, truncations) =
             diff_snapshots(before, after, self.limits.max_skipped_entries);
 
