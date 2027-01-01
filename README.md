@@ -50,6 +50,12 @@ drifti run -- pwsh -NoProfile -File .\examples\local-demo\demo.ps1
 
 Repeated `drifti init` calls initialize `.drifti/` without overwriting an existing `drifti.yaml`. `drifti run` inherits interactive terminal streams, stores no transcripts, never auto-writes `drifti.yaml`, and prints a summary report showing the selected backend, coverage, elapsed time, exit status, workspace evidence, and what could not be observed.
 
+To export a self-contained offline HTML report (counts and redacted paths only, zero external resources or telemetry, refusing to overwrite existing files):
+
+```sh
+drifti run --report-html ./drifti-report.html -- ./examples/local-demo/demo.sh
+```
+
 ### Prerequisites by platform
 
 - **All platforms**:

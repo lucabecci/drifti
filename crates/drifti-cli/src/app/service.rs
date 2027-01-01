@@ -18,6 +18,12 @@ pub struct CommandContext {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RunOptions {
+    pub backend: BackendSelection,
+    pub report_html: Option<PathBuf>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProcessOutcome {
     pub result: CommandResult,
     pub process_exit: u8,
@@ -28,7 +34,7 @@ pub trait ApplicationServices {
     fn run(
         &self,
         ctx: &CommandContext,
-        backend: BackendSelection,
+        options: RunOptions,
         command: &[String],
     ) -> Result<ProcessOutcome, AppError>;
     fn observe(&self, ctx: &CommandContext, command: &[String])

@@ -12,5 +12,5 @@ mod verify;
 
 pub use error::{AppError, CliError};
 pub use mvp::MvpApplicationServices;
-pub use service::{ApplicationServices, CommandContext, ProcessOutcome};
+pub use service::{ApplicationServices, CommandContext, ProcessOutcome, RunOptions};
 pub use stub::StubApplicationServices;

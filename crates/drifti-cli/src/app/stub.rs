@@ -3,7 +3,7 @@
 
 //! Stub services for bootstrap tests and pre-orchestration CLI wiring.
 
-use super::{AppError, ApplicationServices, CommandContext, ProcessOutcome};
+use super::{AppError, ApplicationServices, CommandContext, ProcessOutcome, RunOptions};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct StubApplicationServices;
@@ -16,7 +16,7 @@ impl ApplicationServices for StubApplicationServices {
     fn run(
         &self,
         _ctx: &CommandContext,
-        _backend: drifti_observer::BackendSelection,
+        _options: RunOptions,
         _command: &[String],
     ) -> Result<ProcessOutcome, AppError> {
         Err(AppError::NotImplemented { command: "run" })

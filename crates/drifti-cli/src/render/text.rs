@@ -4,9 +4,10 @@
 use std::io::{self, Write};
 
 use crate::output::OutputConfig;
+use crate::report::SanitizedRunReport;
 use crate::result::{
     AgentIntegrationResult, CommandResult, DiffResult, DoctorResult, GenerateResult, InitResult,
-    LearnResult, ObserveResult, RunExitStatus, RunResult, VerifyResult,
+    LearnResult, ObserveResult, RunResult, VerifyResult,
 };
 
 pub fn render(
@@ -42,70 +43,56 @@ fn render_init(result: &InitResult, stdout: &mut impl Write) -> io::Result<()> {
 }
 
 fn render_run(result: &RunResult, stdout: &mut impl Write) -> io::Result<()> {
+    let report = SanitizedRunReport::from_run_result(result);
     writeln!(
         stdout,
         "backend: {} (requested: {})",
-        result.backend, result.requested_backend
+        report.backend, report.requested_backend
     )?;
-    if let Some(reason) = &result.fallback_reason {
+    if let Some(reason) = &report.fallback_reason {
         writeln!(stdout, "fallback: {reason}")?;
     }
-    writeln!(stdout, "coverage: {}", result.coverage)?;
-    writeln!(stdout, "elapsed: {} ms", result.elapsed_ms)?;
-    match result.exit_status {
-        RunExitStatus::Exited => {
-            if let Some(code) = result.child_exit {
-                writeln!(stdout, "exit status: exited (code {code})")?;
-            } else {
-                writeln!(stdout, "exit status: exited")?;
-            }
-        }
-        RunExitStatus::Interrupted => {
-            if let Some(sig) = result.signal {
-                writeln!(stdout, "exit status: interrupted (signal {sig})")?;
-            } else {
-                writeln!(stdout, "exit status: interrupted")?;
-            }
-        }
-    }
+    writeln!(stdout, "coverage: {}", report.coverage)?;
+    writeln!(stdout, "elapsed: {} ms", report.elapsed_ms)?;
+    writeln!(stdout, "exit status: {}", report.exit_status_label())?;
 
-    let delta_total = result.evidence.added.len()
-        + result.evidence.modified.len()
-        + result.evidence.deleted.len();
-    if result.backend == "portable" {
+    if report.backend == "portable" {
         writeln!(
             stdout,
             "evidence: {} added, {} modified, {} deleted (skipped: {}, truncated: {})",
-            result.evidence.added.len(),
-            result.evidence.modified.len(),
-            result.evidence.deleted.len(),
-            result.evidence.skipped_files,
-            result.evidence.truncated
+            report.counts.added,
+            report.counts.modified,
+            report.counts.deleted,
+            report.counts.skipped_files,
+            report.counts.truncated
         )?;
-        if delta_total == 0 {
+        if report.delta_total() == 0 {
             writeln!(stdout, "  no workspace file changes")?;
         } else {
-            for path in &result.evidence.added {
-                writeln!(stdout, "  + {}", sanitize_terminal_text(path))?;
+            for path in &report.paths.added {
+                writeln!(stdout, "  + {path}")?;
             }
-            for path in &result.evidence.modified {
-                writeln!(stdout, "  ~ {}", sanitize_terminal_text(path))?;
+            for path in &report.paths.modified {
+                writeln!(stdout, "  ~ {path}")?;
             }
-            for path in &result.evidence.deleted {
-                writeln!(stdout, "  - {}", sanitize_terminal_text(path))?;
+            for path in &report.paths.deleted {
+                writeln!(stdout, "  - {path}")?;
             }
         }
     } else {
         writeln!(
             stdout,
             "evidence: {} semantic events observed",
-            result.evidence.events_observed
+            report.counts.events_observed
         )?;
     }
 
     writeln!(stdout, "not observed:")?;
-    for item in &result.not_observed {
+    for item in &report.not_observed {
         writeln!(stdout, "  - {item}")?;
+    }
+    if let Some(path) = &result.report_html_path {
+        writeln!(stdout, "report html: {}", sanitize_terminal_text(path))?;
     }
     Ok(())
 }

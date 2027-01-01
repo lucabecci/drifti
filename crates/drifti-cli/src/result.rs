@@ -171,6 +171,8 @@ pub struct RunResult {
     pub signal: Option<i32>,
     pub evidence: RunEvidenceSummary,
     pub not_observed: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub report_html_path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

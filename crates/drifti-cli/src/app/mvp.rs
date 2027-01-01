@@ -32,7 +32,7 @@ use super::preflight::{
 #[cfg(target_os = "linux")]
 use super::preflight::{ensure_observer_preflight, ObservationRunOptions};
 use super::store_learning::learning_input_from_store;
-use super::{AppError, ApplicationServices, CommandContext, ProcessOutcome};
+use super::{AppError, ApplicationServices, CommandContext, ProcessOutcome, RunOptions};
 use crate::result::{
     AgentIntegrationResult, CommandResult, DiffResult, DoctorResult, DriftFindingView,
     GenerateResult, InitResult, LearnResult, ProfileCapabilityView, ResultStatus,
@@ -72,11 +72,24 @@ impl ApplicationServices for MvpApplicationServices {
     fn run(
         &self,
         ctx: &CommandContext,
-        backend: BackendSelection,
+        options: RunOptions,
         command: &[String],
     ) -> Result<ProcessOutcome, AppError> {
+        if let Some(dest) = options.report_html.as_deref() {
+            crate::report::preflight_report_destination(&ctx.cwd, dest)
+                .map_err(report_export_error)?;
+        }
         let probe = host_backend_probe();
-        run_with_probe(ctx, backend, &probe, command)
+        let mut outcome = run_with_probe(ctx, options.backend, &probe, command)?;
+        if let Some(dest) = options.report_html.as_deref() {
+            if let CommandResult::Run(ref mut run_result) = outcome.result {
+                let sanitized = crate::report::SanitizedRunReport::from_run_result(run_result);
+                let exported = crate::report::export_html_report(&ctx.cwd, dest, &sanitized)
+                    .map_err(report_export_error)?;
+                run_result.report_html_path = Some(exported.display().to_string());
+            }
+        }
+        Ok(outcome)
     }
 
     fn observe(
@@ -457,8 +470,20 @@ fn read_optional_file(base: &Path, path: &Path) -> Result<Option<String>, AppErr
         })
 }
 
-fn integration_error(error: crate::integrations::claude_code::IntegrationError) -> AppError {
-    use crate::integrations::claude_code::IntegrationError;
+fn report_export_error(error: crate::report::ReportExportError) -> AppError {
+    use crate::report::ReportExportError;
+    match error {
+        ReportExportError::Io(_) => AppError::Internal {
+            message: error.to_string(),
+        },
+        _ => AppError::User {
+            message: error.to_string(),
+        },
+    }
+}
+
+fn integration_error(error: crate::integrations::hooks::IntegrationError) -> AppError {
+    use crate::integrations::hooks::IntegrationError;
     match error {
         IntegrationError::Io(_) => AppError::Internal {
             message: error.to_string(),
@@ -733,6 +758,7 @@ mod linux {
                 truncated: false,
             },
             not_observed,
+            report_html_path: None,
         });
         Ok(ProcessOutcome {
             result,
@@ -901,6 +927,7 @@ fn run_portable(
             truncated: report.truncated,
         },
         not_observed: report.limitations,
+        report_html_path: None,
     });
     Ok(ProcessOutcome {
         result,

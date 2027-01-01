@@ -460,18 +460,25 @@ pub fn reject_symlink_within(base: Option<&Path>, path: &Path) -> Result<(), Int
         if let Ok(rel) = path.strip_prefix(base) {
             let mut current = base.to_path_buf();
             for component in rel.components() {
-                if let Component::Normal(segment) = component {
-                    current.push(segment);
-                    if let Ok(meta) = fs::symlink_metadata(&current) {
-                        if meta.file_type().is_symlink() {
-                            return Err(IntegrationError::SymlinkNotAllowed(
-                                current.display().to_string(),
-                            ));
+                match component {
+                    Component::CurDir => {}
+                    Component::ParentDir => {
+                        current.push("..");
+                    }
+                    Component::Normal(segment) => {
+                        current.push(segment);
+                        if let Ok(meta) = fs::symlink_metadata(&current) {
+                            if meta.file_type().is_symlink() {
+                                return Err(IntegrationError::SymlinkNotAllowed(
+                                    current.display().to_string(),
+                                ));
+                            }
                         }
                     }
+                    Component::RootDir | Component::Prefix(_) => {}
                 }
             }
-            return Ok(());
+            return reject_symlink(path);
         }
     }
     reject_symlink(path)

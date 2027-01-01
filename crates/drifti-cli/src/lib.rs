@@ -15,6 +15,7 @@ pub mod exit;
 pub mod integrations;
 pub mod output;
 pub mod render;
+pub mod report;
 pub mod result;
 
 use std::env;
